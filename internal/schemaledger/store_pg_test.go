@@ -196,3 +196,35 @@ func TestGateNamesTheUpgradeStep(t *testing.T) {
 		t.Fatalf("Gate on a registry without the ledger = %v, want the upgrade remediation", err)
 	}
 }
+
+// TestGateRefusesAGenerationThatBindsAColumnTwice: an active generation
+// recorded before #741 can bind a retired attribute and a declared one to
+// one column. The gate refuses it whatever the process declares, so neither
+// an old nor a new writer starts, and the pointer stays where it is.
+func TestGateRefusesAGenerationThatBindsAColumnTwice(t *testing.T) {
+	pool, registry := ledgerFixture(t)
+	ctx := context.Background()
+	x := bound(1, "x", forma.ValueTypeInteger, "integer_01")
+	x.Retired = true
+	y := bound(2, "y", forma.ValueTypeInteger, "integer_01")
+	if err := writeCommitted(t, pool, registry, record(0, "h1", x, y)); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	for name, d := range map[string]Declaration{
+		"new": {SchemaName: "orders", SchemaID: 9, Entries: []Entry{y}},
+		"old": {SchemaName: "orders", SchemaID: 9, Entries: []Entry{bound(1, "x", forma.ValueTypeInteger, "integer_01")}},
+	} {
+		_, err := Gate(ctx, pool, registry, []Declaration{d})
+		if !errors.Is(err, ErrNotActive) {
+			t.Fatalf("%s process: Gate = %v, want ErrNotActive", name, err)
+		}
+		for _, want := range []string{"schema orders (id 9)", "active generation 1", "integer_01", "retired attribute x (id 1, integer)", "attribute y (id 2, integer)"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("%s process: Gate error %q does not mention %q", name, err, want)
+			}
+		}
+	}
+	if n, ok, err := ReadPointer(ctx, pool, registry, 9); err != nil || !ok || n != 1 {
+		t.Fatalf("pointer = %d (%t, %v), want generation 1 left in place", n, ok, err)
+	}
+}

@@ -44,8 +44,9 @@ func Contained(decl Declaration, active Generation) []string {
 // Gate checks each declaration a data-plane process loaded against its
 // schema's active generation, read for every schema in one query, and
 // answers the generation each schema runs on. It refuses, naming every
-// failing schema, when a schema has no baseline or Contained finds a
-// problem.
+// failing schema, when a schema has no baseline, when its active generation
+// binds one main column to more than one entry (ConflictRefusals, #741), or
+// when Contained finds a problem.
 func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]int64, error) {
 	active, err := readAllActive(ctx, q, registry)
 	if err != nil {
@@ -58,6 +59,10 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 		label := fmt.Sprintf("schema %s (id %d)", decl.SchemaName, decl.SchemaID)
 		if !ok {
 			refusals = append(refusals, label+": has no active generation (no baseline); run baseline-schema")
+			continue
+		}
+		if conflicts := ConflictRefusals(decl.SchemaName, gen); len(conflicts) > 0 {
+			refusals = append(refusals, conflicts...)
 			continue
 		}
 		problems := Contained(decl, gen)

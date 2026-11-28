@@ -165,11 +165,18 @@ apply-schema
 `iso8601` 改为 `rfc3339`（同一列，#842）按仅改绑定的变更允许；但只要该列仍有整秒形状的图像（`YYYY-MM-DDThh:mm:ssZ`，包括工具留下待修复的无效图像），`apply-schema`
 就拒绝，并列出 schema、属性、列与剩余行数，提示先运行 `migrate-rfc3339`。计数使用该工具自己的目标查询，读取 `-entity-main-table`。
 
+主表列的归属按整个 generation 判断（#741）：要记录的 generation 中任何一个主表列绑定到多于一个条目（retired 条目也算）都会被拒绝，
+错误列出 schema、列、两个属性与处理方法。从 attributes 文件中手工删除的条目仍由 ledger 作为 retired 带入，因此仍占有它的列；
+把 retired 条目移出其列（无论保持 retired 还是重新加入）也被拒绝。#741 之前记录、已含这种冲突的 active generation 不予保留：
+每次 apply（包括其自身文件）都拒绝，数据面也拒绝启动。唯一的修复是：停止该 schema 的所有写入进程，手工迁移并清空该列（#730），
+再 apply 一份把冲突条目中除一个以外都绑定到空闲列的声明；`apply-schema` 统计 `-entity-main-table` 中该 schema 在该列仍有值的行数，
+为零时才记录。工具不删除任何数据。详见 `docs/schema-consistency-migration.md`。
+
 选项（数据库选项及其环境变量默认值与 `init-db` 相同）：
 - `-schema-dir`（`SCHEMA_DIR`，必填）：JSON Schema 目录。
 - `-schema`：只处理这个已注册的 schema；省略时处理全部。
 - `-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）。
-- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339` 时读取。
+- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339`，或修复主表列冲突时读取。
 - `-dry-run`：只报告将要记录的变更，不写入。
 
 示例：

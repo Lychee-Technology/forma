@@ -3,6 +3,8 @@ package schemaledger
 import (
 	"fmt"
 	"strings"
+
+	"github.com/lychee-technology/forma"
 )
 
 // Plan is apply-schema's judgement of one schema's declaration against its
@@ -20,14 +22,23 @@ type Plan struct {
 	// Changes lists every attribute whose entry differs from the active
 	// generation, additions and removals included, ordered by id.
 	Changes []Change
+	// Conflicts refuse the generation as a whole, one line each: every main
+	// column more than one of its entries is bound to (#741).
+	Conflicts []string
+	// Repairs are the conflicts of the active generation the plan resolves.
+	// The ledger cannot tell whose a value stored in such a column is, so
+	// the caller records the plan only once each column holds no value of
+	// the schema.
+	Repairs []ColumnConflict
 }
 
 // Unchanged reports a declaration identical to the active generation's
 // files: there is nothing to record.
 func (p Plan) Unchanged() bool { return len(p.Changes) == 0 && p.Hash == "" }
 
-// Refusals answers every refused change, one line each.
-func (p Plan) Refusals() []string { return p.reasons(Refused) }
+// Refusals answers every refused change, then every column conflict, one
+// line each.
+func (p Plan) Refusals() []string { return append(p.reasons(Refused), p.Conflicts...) }
 
 // Warnings answers every allowed change that comes with a warning.
 func (p Plan) Warnings() []string { return p.reasons(AllowedWithWarning) }
@@ -48,28 +59,58 @@ func (p Plan) reasons(v Verdict) []string {
 // Otherwise every attribute both hold is judged by Judge; an attribute only
 // the declaration holds is an addition, and one only the active generation
 // holds is carried into the new generation as retired.
+//
+// The generation the plan would record is then judged as a whole (#741):
+// every main column more than one of its entries is bound to is refused,
+// whether the plan introduces the conflict or the active generation already
+// records it, and so is moving a retired entry off its column, which would
+// release values it still owns. An active generation that records a
+// conflict is refused even by a declaration with its hash. The one way out
+// is a plan that binds all but one of the conflicting entries elsewhere:
+// it lists the conflict in Repairs, which the caller verifies against the
+// stored data before recording.
 func PlanApply(active Generation, decl Declaration) Plan {
 	plan := Plan{SchemaName: decl.SchemaName, SchemaID: decl.SchemaID, From: active.Number}
 	if decl.Hash == active.Hash {
+		plan.Conflicts = ConflictRefusals(decl.SchemaName, active)
 		return plan
 	}
 	plan.Hash = decl.Hash
+	recorded := ColumnConflicts(active.Entries)
+	plan.Entries, plan.Changes = planEntries(active, decl, conflictedColumns(recorded))
+	plan.judgeColumns(recorded)
+	sortEntries(plan.Entries)
+	sortChanges(plan.Changes)
+	return plan
+}
+
+// planEntries answers the entries the plan would record and every change
+// from the active generation. conflicted holds the columns the active
+// generation records a conflict on: a retired entry may move off one of
+// those, as part of a repair.
+func planEntries(active Generation, decl Declaration, conflicted map[forma.MainColumn]bool) ([]Entry, []Change) {
+	var entries []Entry
+	var changes []Change
 	recorded := active.entryByID()
 	declared := make(map[int16]bool, len(decl.Entries))
 	for _, next := range decl.Entries {
 		declared[next.AttrID] = true
-		plan.Entries = append(plan.Entries, next)
+		entries = append(entries, next)
 		old, ok := recorded[next.AttrID]
 		if !ok {
-			plan.Changes = append(plan.Changes, Change{New: next, Verdict: Allowed, Reason: "added"})
+			changes = append(changes, Change{New: next, Verdict: Allowed, Reason: "added"})
 			continue
 		}
 		c := Judge(old, next)
 		if c.Verdict == Unchanged && old.Retired != next.Retired {
 			c.Verdict = Allowed
 		}
+		if c.Verdict != Refused && old.Retired && old.Column != "" && next.Column != old.Column && !conflicted[old.Column] {
+			c = c.refuse("the ledger records retired attribute %s on %s, which still holds its stored values, and a retired entry "+
+				"keeps its column: declare it on %s (once it is re-added there, moving it is a later apply)", old.Name, old.Column, old.Column)
+		}
 		if c.Verdict != Unchanged {
-			plan.Changes = append(plan.Changes, c)
+			changes = append(changes, c)
 		}
 	}
 	for _, old := range active.Entries {
@@ -78,14 +119,42 @@ func PlanApply(active Generation, decl Declaration) Plan {
 		}
 		kept := old
 		kept.Retired = true
-		plan.Entries = append(plan.Entries, kept)
+		entries = append(entries, kept)
 		if !old.Retired {
-			plan.Changes = append(plan.Changes, Change{Old: old, New: kept, Verdict: Allowed, Reason: "removed; kept as retired"})
+			changes = append(changes, Change{Old: old, New: kept, Verdict: Allowed, Reason: "removed; kept as retired"})
 		}
 	}
-	sortEntries(plan.Entries)
-	sortChanges(plan.Changes)
-	return plan
+	return entries, changes
+}
+
+// judgeColumns refuses every main column more than one entry of the plan is
+// bound to, and lists as Repairs each conflict of the active generation the
+// plan no longer holds.
+func (p *Plan) judgeColumns(recorded []ColumnConflict) {
+	proposed := ColumnConflicts(p.Entries)
+	held := conflictedColumns(proposed)
+	for _, c := range proposed {
+		reason := c.newConflictReason()
+		for _, r := range recorded {
+			if r.sameAttributes(c) {
+				reason = c.recordedConflictReason(p.From)
+			}
+		}
+		p.Conflicts = append(p.Conflicts, fmt.Sprintf("schema %s (id %d): %s", p.SchemaName, p.SchemaID, reason))
+	}
+	for _, r := range recorded {
+		if !held[r.Column] {
+			p.Repairs = append(p.Repairs, r)
+		}
+	}
+}
+
+func conflictedColumns(conflicts []ColumnConflict) map[forma.MainColumn]bool {
+	cols := make(map[forma.MainColumn]bool, len(conflicts))
+	for _, c := range conflicts {
+		cols[c.Column] = true
+	}
+	return cols
 }
 
 func sortChanges(changes []Change) {

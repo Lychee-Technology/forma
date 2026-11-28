@@ -80,7 +80,7 @@ func runApplySchema(ctx context.Context, args []string) error {
 	}
 	var opts ledgerToolOptions
 	pg, portErr := registerLedgerFlags(flags, &opts)
-	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema counts the whole-second images of an iso8601 to rfc3339 change in")
+	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema reads stored values in: the whole-second images of an iso8601 to rfc3339 change, and the values left in a main column whose conflict a declaration repairs")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -171,6 +171,11 @@ func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]sche
 			return nil, nil, err
 		}
 		refusals = append(refusals, unmigrated...)
+		unverified, err := unverifiedColumnRepairs(ctx, tx, opts.entityMain, plan)
+		if err != nil {
+			return nil, nil, err
+		}
+		refusals = append(refusals, unverified...)
 	}
 	return plans, refusals, nil
 }
@@ -226,6 +231,9 @@ func printApplyPlans(out io.Writer, plans []schemaledger.Plan) {
 		}
 		for _, w := range plan.Warnings() {
 			fmt.Fprintf(out, "  WARNING: %s\n", w)
+		}
+		for _, r := range plan.Repairs {
+			fmt.Fprintf(out, "  repairs the conflict of generation %d, where %s\n", plan.From, r)
 		}
 	}
 }

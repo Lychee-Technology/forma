@@ -467,11 +467,52 @@ two is not symmetric**, so assess them separately:
   that node ever resolved to a scalar again, which is not an operator action;
   treat `attributeID` 25 as permanently reserved.
 
-**Residual gap.** An attribute whose ledger entry was hand-deleted *before*
-`#342` leaves no record at all, so the guard cannot see it and its
-`attributeID` looks free. For those schemas the never-reuse rule is still
-documentation-only: check the schema files' version history before assigning any
-`attributeID` that no current entry claims.
+**Column ownership in the generation ledger (`#741`).** The startup guard reads
+the attributes file, so it cannot see an entry hand-deleted from it. The
+generation ledger (`#733`) can: `apply-schema` carries every attribute the
+declaration no longer holds into the next generation as retired, with its id
+and column binding, whether or not its entry is still in the file. It then
+judges the whole generation it would record, and refuses it when any main
+column is bound to more than one entry, retired ones included. The refusal
+names the schema, the column, both attributes and the remediation, and the
+active generation stays where it is:
+
+```text
+schema contact (id 100): main column text_01 is bound to retired attribute phone (id 7, text) and attribute mobile (id 12, text); a retired attribute still owns the values stored in its column, and deleting its entry from the attributes file does not release it, since the ledger keeps the entry. Keep the binding retired and bind mobile to a column no entry holds
+```
+
+A retired entry also keeps its column: a declaration that moves it to another
+column or to EAV-only, whether it stays retired or is re-added, is refused.
+Re-add it on its recorded column; moving a live attribute is a later apply.
+
+A generation recorded before `#741` can already bind a retired attribute and a
+live one to one column. It is not grandfathered: `apply-schema` refuses every
+declaration of that schema, the active generation's own files included, and
+the data plane refuses to start on it (the generation gate). Nothing records
+which attribute each value in that column belongs to, so no tool can repair it
+for you, and none deletes anything. The one repair the ledger accepts:
+
+1. Stop every writer of the schema.
+2. Decide by hand, from the application's history, which values belong to
+   which attribute. Copy the values of each attribute you will move off the
+   column to the column it will move to, and clear the shared column for the
+   schema. This is a manual migration (`#730`).
+3. Apply a declaration that binds all but one of the conflicting entries to a
+   column no entry holds. `apply-schema` lists the conflict it repairs and
+   counts the schema's rows of `--entity-main-table` whose shared column still
+   holds a value. It records the generation only when that count is zero.
+
+The count reads the Postgres main table only. A value flushed to parquet
+while both entries were active went out under the attribute the flushing
+process declared, and the repair does not revisit it.
+
+**Residual gap.** The ledger closes the gap for any removal made after a
+schema's baseline. It cannot see a removal made before the baseline: an entry
+hand-deleted from the attributes file before then (or before `#342`) leaves no
+record at all, so its `attributeID` and main column look free to both guards.
+For that history the never-reuse rule is still documentation-only: check the
+schema files' version history before assigning any `attributeID` or main
+column that no current entry claims.
 
 **Rebuilding a lost ledger entry.** Hand-add the entry back to
 `<schema>_attributes.json` under its original name, with its original

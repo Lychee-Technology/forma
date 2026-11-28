@@ -444,6 +444,14 @@ schema, attribute, column and remaining count. It counts with the
   narrowing, while a change the table allows goes through. Declaring the ID
   under a different name is refused, so a rename stays a removal plus an
   addition under a new ID.
+- A retired entry also keeps its main column (#741). `apply-schema` refuses a
+  generation that binds one main column to more than one entry, retired ones
+  included, so an entry hand-deleted from the attributes file still holds its
+  column, and it refuses moving a retired entry off its column. A generation
+  recorded before #741 that already holds such a pair is refused by every
+  apply and by the start-up check; the repair, which verifies the column holds
+  no value of the schema, is in
+  [schema-consistency-migration.md](schema-consistency-migration.md#removing-an-attribute-342).
 - Rollback is a roll-forward: a new generation with the old content, judged by
   the same rules.
 
