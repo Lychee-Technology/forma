@@ -99,6 +99,48 @@ func (c ColumnConflict) recordedConflictReason(generation int64) string {
 		"(docs/schema-consistency-migration.md, Removing an attribute)", generation, c, c.Column, c.Column, c.Column, c.Column)
 }
 
+// holds reports whether id is one of the conflict's entries.
+func (c ColumnConflict) holds(id int16) bool {
+	for _, e := range c.Entries {
+		if e.AttrID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// stayers answers the conflict's entries that entries still binds to its
+// column.
+func (c ColumnConflict) stayers(entries []Entry) []Entry {
+	var out []Entry
+	for _, e := range entries {
+		if e.Column == c.Column && c.holds(e.AttrID) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// noOwnerStaysReason explains a plan that moves every entry of a recorded
+// conflict off its column. The repair restores the staying attribute's saved
+// values into the column, so without one they would have no owner, or read
+// as the values of an attribute the plan binds there instead.
+func (c ColumnConflict) noOwnerStaysReason(generation int64, takers []Entry) string {
+	instead := "leaves it unbound"
+	if len(takers) > 0 {
+		names := make([]string, 0, len(takers))
+		for _, e := range takers {
+			names = append(names, fmt.Sprintf("%s (id %d)", e.Name, e.AttrID))
+		}
+		instead = "binds attribute " + strings.Join(names, " and attribute ") + " there instead, which would read the restored values as its own"
+	}
+	return fmt.Sprintf("active generation %d records that %s, and this repair moves every one of them off %s and %s. "+
+		"A repair keeps exactly one of the conflicting attributes on %s, the one whose saved values are restored there "+
+		"afterwards: keep one of them on %s and bind only the others to columns no attribute has held; a later apply can "+
+		"move a live attribute that stays (docs/schema-consistency-migration.md, Removing an attribute)",
+		generation, c, c.Column, instead, c.Column, c.Column)
+}
+
 // declaredNames names the entries of the conflict that are not retired, or
 // every entry when all are.
 func (c ColumnConflict) declaredNames() []string {

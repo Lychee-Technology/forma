@@ -102,6 +102,60 @@ func TestPlanApplyListsAVerifiedRepair(t *testing.T) {
 	}
 }
 
+// TestPlanApplyRefusesARepairThatKeepsNoOriginalOwner (#741, R3-F1): the
+// repair restores the staying attribute's saved values into the shared
+// column, so it must keep exactly one of the conflicting entries there.
+// Moving both off and binding a new attribute there would hand it those
+// values; moving both off and leaving the column unbound leaves them with
+// no owner. Both are refused, and neither is listed as a repair.
+func TestPlanApplyRefusesARepairThatKeepsNoOriginalOwner(t *testing.T) {
+	active := gen(3, "h1", retired(bound(1, "x", forma.ValueTypeInteger, "integer_01")),
+		bound(2, "y", forma.ValueTypeInteger, "integer_01"))
+	for name, tc := range map[string]struct {
+		decl    Declaration
+		mention string
+	}{
+		"replaced by a new attribute": {
+			decl: decl("h2", retired(bound(1, "x", forma.ValueTypeInteger, "integer_03")),
+				bound(2, "y", forma.ValueTypeInteger, "integer_02"), bound(3, "z", forma.ValueTypeInteger, "integer_01")),
+			mention: "binds attribute z (id 3) there instead",
+		},
+		"left unbound": {
+			decl: decl("h2", retired(bound(1, "x", forma.ValueTypeInteger, "integer_03")),
+				bound(2, "y", forma.ValueTypeInteger, "integer_02")),
+			mention: "leaves it unbound",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan := PlanApply(active, tc.decl)
+			refusals := plan.Refusals()
+			if len(refusals) != 1 {
+				t.Fatalf("refusals = %v, want the integer_01 repair alone", refusals)
+			}
+			mustMention(t, refusals[0], "schema orders (id 9)", "active generation 3 records", "main column integer_01",
+				"retired attribute x (id 1, integer) and attribute y (id 2, integer)", "moves every one of them off integer_01",
+				tc.mention, "keeps exactly one of the conflicting attributes on integer_01")
+			if len(plan.Repairs) != 0 {
+				t.Fatalf("a plan that keeps no original owner repairs nothing, got %+v", plan.Repairs)
+			}
+		})
+	}
+
+	// Keeping either one of them is the repair, whichever stays.
+	for name, d := range map[string]Declaration{
+		"x stays": decl("h2", bound(2, "y", forma.ValueTypeInteger, "integer_02")),
+		"y stays": decl("h2", retired(bound(1, "x", forma.ValueTypeInteger, "integer_03")),
+			bound(2, "y", forma.ValueTypeInteger, "integer_01")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan := PlanApply(active, d)
+			if refusals := plan.Refusals(); len(refusals) != 0 || len(plan.Repairs) != 1 {
+				t.Fatalf("keeping one original owner is a repair, got refusals %v, repairs %+v", refusals, plan.Repairs)
+			}
+		})
+	}
+}
+
 // TestPlanApplyKeepsARetiredEntryOnItsColumn: rebinding a retired entry
 // would release values it still owns, so it is refused, whether it stays
 // retired or is re-added. Inside a repair it may move.

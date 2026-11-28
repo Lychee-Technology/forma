@@ -541,6 +541,11 @@ shared column:
    done.
 2. Choose the one entry that stays on the shared column. Bind each other entry
    to a column no attribute has held: a retired entry may move here too.
+   Exactly one of the conflicting entries must stay, since its saved values are
+   restored into the column in step 5. `apply-schema` refuses a declaration
+   that moves all of them off it, whether it binds a new attribute there, which
+   would read the restored values as its own, or leaves the column unbound:
+   keep one on the column, and move it in a later apply if it is live.
 3. Decide by hand, from the application's history, which values belong to
    which attribute. This is a manual migration (`#730`). In one transaction:
    - copy the values of each attribute that moves to the column it moves to;

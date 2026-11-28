@@ -454,7 +454,8 @@ schema, attribute, column and remaining count. It counts with the
   the schema: a writer already running is not re-checked by the gate and could
   store the former owner's value after the count. A generation recorded before
   #741 that already holds such a pair is refused by every apply and by the
-  start-up check; the repair, which keeps every attribute's values and
+  start-up check; the repair, which keeps exactly one of the conflicting
+  entries on the column, keeps every attribute's values and
   verifies the column holds no value of the schema before it is recorded, is
   in [schema-consistency-migration.md](schema-consistency-migration.md#removing-an-attribute-342).
 - Rollback is a roll-forward: a new generation with the old content, judged by

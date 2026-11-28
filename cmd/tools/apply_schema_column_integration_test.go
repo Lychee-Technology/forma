@@ -142,6 +142,22 @@ func TestApplySchemaRepairsARecordedConflictOnlyOnceTheColumnIsEmpty(t *testing.
 	lt.execf(t, "CREATE TABLE %s AS SELECT ltbase_row_id, integer_01 FROM %s WHERE ltbase_schema_id = 100 AND ltbase_row_id = '%s'",
 		hold, main, rowA)
 	lt.execf(t, "UPDATE %s SET integer_01 = NULL WHERE ltbase_schema_id = 100", main)
+
+	// A repair keeps exactly one original owner on integer_01 (R3-F1): x's
+	// saved values are restored there afterwards. Moving x off too is
+	// refused, with z taking the column or with it left unbound, even from
+	// stopped writers and an empty column.
+	both := retiredBoundAttr("x", 1, "integer", "integer_03") + "," + boundAttr("y", 2, "integer", "integer_02")
+	for _, attrs := range []string{both + "," + boundAttr("z", 3, "integer", "integer_01"), both} {
+		writeLedgerSchema(t, lt.opts.schemaDir, "orders", "{"+attrs+"}")
+		if out, err := lt.applyStopped(t, false, "orders"); err == nil || !strings.Contains(out, "keeps exactly one of the conflicting attributes") {
+			t.Fatalf("a repair that keeps no original owner = %v, want it refused\n%s", err, out)
+		}
+		if gen := lt.active(t, 100); gen.Number != 2 {
+			t.Fatalf("schema moved to generation %d although the repair kept no original owner", gen.Number)
+		}
+	}
+	writeLedgerSchema(t, lt.opts.schemaDir, "orders", "{"+boundAttr("y", 2, "integer", "integer_02")+"}")
 	if out, err := lt.apply(t, false); err == nil || !strings.Contains(out, "--writers-stopped orders") {
 		t.Fatalf("the repair without stopped writers = %v, want it refused although integer_01 is empty\n%s", err, out)
 	}

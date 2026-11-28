@@ -71,8 +71,9 @@ func (p Plan) reasons(v Verdict) []string {
 // records it, and so is moving a retired entry off its column, which would
 // release values it still owns. An active generation that records a
 // conflict is refused even by a declaration with its hash. The one way out
-// is a plan that binds all but one of the conflicting entries elsewhere:
-// it lists the conflict in Repairs, which the caller verifies against the
+// is a plan that binds all but one of the conflicting entries elsewhere and
+// keeps the last on the column, which no other entry may take: it lists the
+// conflict in Repairs, which the caller verifies against the
 // stored data before recording. Taking a main column another attribute
 // held in a recorded generation, even one it has since left, is listed in
 // Handovers, which the caller verifies the same way.
@@ -151,10 +152,32 @@ func (p *Plan) judgeColumns(recorded []ColumnConflict) {
 		p.Conflicts = append(p.Conflicts, fmt.Sprintf("schema %s (id %d): %s", p.SchemaName, p.SchemaID, reason))
 	}
 	for _, r := range recorded {
-		if !held[r.Column] {
-			p.Repairs = append(p.Repairs, r)
+		if held[r.Column] {
+			continue
+		}
+		// The repair restores the staying attribute's saved values into the
+		// column, so it needs exactly one of the conflicting entries to stay
+		// there: with none, the values would be restored to no owner, or to
+		// an attribute that takes the column and would read them as its own.
+		if stayed := r.stayers(p.Entries); len(stayed) != 1 {
+			p.Conflicts = append(p.Conflicts, fmt.Sprintf("schema %s (id %d): %s",
+				p.SchemaName, p.SchemaID, r.noOwnerStaysReason(p.From, takers(p.Entries, r))))
+			continue
+		}
+		p.Repairs = append(p.Repairs, r)
+	}
+}
+
+// takers answers every entry of entries bound to the conflict's column that
+// is not one of its entries.
+func takers(entries []Entry, c ColumnConflict) []Entry {
+	var out []Entry
+	for _, e := range entries {
+		if e.Column == c.Column && !c.holds(e.AttrID) {
+			out = append(out, e)
 		}
 	}
+	return out
 }
 
 func conflictedColumns(conflicts []ColumnConflict) map[forma.MainColumn]bool {
