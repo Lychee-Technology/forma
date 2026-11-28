@@ -42,8 +42,21 @@ func writeLedgerSchema(t *testing.T, dir, name, attrs string) {
 
 func (lt *ledgerTarget) apply(t *testing.T, dryRun bool) (string, error) {
 	t.Helper()
+	return lt.applyStopped(t, dryRun)
+}
+
+// applyStopped runs apply-schema with --writers-stopped naming each of
+// stopped.
+func (lt *ledgerTarget) applyStopped(t *testing.T, dryRun bool, stopped ...string) (string, error) {
+	t.Helper()
 	var out bytes.Buffer
 	opts := ledgerToolOptions{schemaTable: lt.opts.schemaTable, schemaDir: lt.opts.schemaDir, dryRun: dryRun, entityMain: lt.opts.entityMain}
+	for _, name := range stopped {
+		if opts.writersStopped == nil {
+			opts.writersStopped = make(map[string]bool)
+		}
+		opts.writersStopped[name] = true
+	}
 	err := applySchemas(context.Background(), lt.pool, opts, &out)
 	return out.String(), err
 }

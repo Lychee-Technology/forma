@@ -28,6 +28,10 @@ type ledgerToolOptions struct {
 	// whole-second images of an iso8601 → rfc3339 change in (#842), and the
 	// table migrate-rfc3339 rewrites.
 	entityMain string
+	// writersStopped names the schemas whose every writer the operator
+	// has stopped (--writers-stopped): apply-schema moves a main column
+	// from one attribute to another only for those (#741).
+	writersStopped map[string]bool
 }
 
 // registerLedgerFlags registers the flags apply-schema and baseline-schema
@@ -69,7 +73,7 @@ func runApplySchema(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("apply-schema", flag.ContinueOnError)
 	flags.SetOutput(os.Stdout)
 	flags.Usage = func() {
-		fmt.Println("Usage: forma-tools apply-schema --schema-dir <dir> [--schema <name>] [--dry-run] [options]")
+		fmt.Println("Usage: forma-tools apply-schema --schema-dir <dir> [--schema <name>] [--writers-stopped <names>] [--dry-run] [options]")
 		fmt.Println("")
 		fmt.Println("Judges each registered schema's declaration in --schema-dir against its active generation")
 		fmt.Println("and records it as the next generation when every change is allowed. A refused change")
@@ -81,6 +85,7 @@ func runApplySchema(ctx context.Context, args []string) error {
 	var opts ledgerToolOptions
 	pg, portErr := registerLedgerFlags(flags, &opts)
 	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema reads stored values in: the whole-second images of an iso8601 to rfc3339 change, and the values left in a main column whose conflict a declaration repairs or that it binds to an attribute another one held")
+	registerWritersStoppedFlag(flags, &opts)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -137,7 +142,7 @@ func applySchemas(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOption
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit the apply: %w", err)
 	}
-	for _, line := range recorded {
+	for _, line := range append(recorded, columnMoveRestarts(plans)...) {
 		fmt.Fprintln(out, line)
 	}
 	return nil
@@ -169,6 +174,7 @@ func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]sche
 		plan := schemaledger.PlanApply(active, decl)
 		plans = append(plans, plan)
 		refusals = append(refusals, plan.Refusals()...)
+		refusals = append(refusals, unacknowledgedColumnMoves(plan, opts.writersStopped)...)
 		unverified, err := unverifiedStoredValues(ctx, tx, opts.entityMain, target.name, active, plan)
 		if err != nil {
 			return nil, nil, err
@@ -255,7 +261,7 @@ func printApplyPlans(out io.Writer, plans []schemaledger.Plan) {
 			fmt.Fprintf(out, "  repairs the conflict of generation %d, where %s\n", plan.From, r)
 		}
 		for _, h := range plan.Handovers {
-			fmt.Fprintf(out, "  %s; recorded only once the column holds no value of the schema\n", h)
+			fmt.Fprintf(out, "  %s; recorded only once the column holds no value of the schema and its writers are stopped\n", h)
 		}
 	}
 }

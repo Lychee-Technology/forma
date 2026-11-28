@@ -174,6 +174,10 @@ apply-schema
 为零时才记录；记录后、任何写入进程启动前，把保存的值恢复到该列。
 属性移出某列后，其值仍留在该列：声明把一个属性（新增或改绑定）绑定到 ledger 任一 generation 记录为其他属性所有的主表列时，
 `apply-schema` 同样统计该列仍有值的行数，为零时才记录；先把这些值移到其属性现在的存储位置并清空该列。
+计数为零只说明计数时没有已提交的值：已在运行的旧进程只在启动时经过 generation gate 检查，
+仍可能在计数期间或记录之后把原属性的值写入该列，而该值会被当作新属性的值读取。因此修复与接管都还要求
+`-writers-stopped` 列出该 schema（即操作者确认已停止该 schema 的所有写入进程），否则即使计数为零也拒绝；
+记录后工具提示只能用本次记录的声明重新启动写入进程。
 工具不删除任何数据。详见 `docs/schema-consistency-migration.md`。
 
 选项（数据库选项及其环境变量默认值与 `init-db` 相同）：
@@ -181,6 +185,7 @@ apply-schema
 - `-schema`：只处理这个已注册的 schema；省略时处理全部。
 - `-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）。
 - `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339`、修复主表列冲突，或把属性绑定到其他属性曾占用的主表列时读取。
+- `-writers-stopped`：已停止其所有写入进程的 schema，逗号分隔或重复给出；修复主表列冲突或把属性绑定到其他属性曾占用的主表列时必填。
 - `-dry-run`：只报告将要记录的变更，不写入。
 
 示例：

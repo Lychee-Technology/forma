@@ -142,8 +142,12 @@ func TestApplySchemaRepairsARecordedConflictOnlyOnceTheColumnIsEmpty(t *testing.
 	lt.execf(t, "CREATE TABLE %s AS SELECT ltbase_row_id, integer_01 FROM %s WHERE ltbase_schema_id = 100 AND ltbase_row_id = '%s'",
 		hold, main, rowA)
 	lt.execf(t, "UPDATE %s SET integer_01 = NULL WHERE ltbase_schema_id = 100", main)
-	out, err = lt.apply(t, false)
-	if err != nil || !strings.Contains(out, "Recorded generation 3 of schema orders") {
+	if out, err := lt.apply(t, false); err == nil || !strings.Contains(out, "--writers-stopped orders") {
+		t.Fatalf("the repair without stopped writers = %v, want it refused although integer_01 is empty\n%s", err, out)
+	}
+	out, err = lt.applyStopped(t, false, "orders")
+	if err != nil || !strings.Contains(out, "Recorded generation 3 of schema orders") ||
+		!strings.Contains(out, "restore the saved values of the attribute that stays before any writer starts") {
 		t.Fatalf("the verified repair = %v\n%s", err, out)
 	}
 	gen := lt.active(t, 100)
@@ -212,10 +216,73 @@ func TestApplySchemaVerifiesAColumnAReAddedAttributeLeft(t *testing.T) {
 	refused(4)
 
 	lt.execf(t, "UPDATE %s SET integer_02 = integer_01, integer_01 = NULL WHERE ltbase_schema_id = 100", main)
-	if out, err := lt.apply(t, false); err != nil || !strings.Contains(out, "Recorded generation 5") {
+	if out, err := lt.applyStopped(t, false, "orders"); err != nil || !strings.Contains(out, "Recorded generation 5") {
 		t.Fatalf("y taking the emptied integer_01 = %v\n%s", err, out)
 	}
 	one, two := lt.mainValues(t, rowA)
 	wantValue(t, "integer_01 of rowA", one, 0)
 	wantValue(t, "x's value in integer_02 of rowA", two, 5)
+}
+
+// TestApplySchemaRecordsAHandoverOnlyFromStoppedWriters is the review's
+// running-writer case (#741, R2-F1): x moves to integer_02 and y takes
+// integer_01, which holds nothing yet, while a process on generation 1 is
+// still running and stores x's value in integer_01 in a transaction of its
+// own. The count is zero while that write is uncommitted, and a writer could
+// as well store it after the apply. So apply refuses the handover until the
+// operator states every writer of the schema is stopped, then still counts
+// the value the writer left, and records only once it is moved.
+func TestApplySchemaRecordsAHandoverOnlyFromStoppedWriters(t *testing.T) {
+	ctx := context.Background()
+	lt := newLedgerTarget(t, map[string]string{"orders": "{" + boundAttr("x", 1, "integer", "integer_01") + "}"})
+	writeLedgerSchema(t, lt.opts.schemaDir, "orders", "{"+boundAttr("x", 1, "integer", "integer_02")+","+
+		boundAttr("y", 2, "integer", "integer_01")+"}")
+	main := quoteIdentifier(lt.opts.entityMain)
+
+	writer, err := lt.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the old writer: %v", err)
+	}
+	defer func() { _ = writer.Rollback(ctx) }()
+	if _, err := writer.Exec(ctx, fmt.Sprintf("INSERT INTO %s (ltbase_schema_id, ltbase_row_id, ltbase_created_at, "+
+		"ltbase_updated_at, integer_01) VALUES (100, '%s', 1, 1, 9)", main, rowA)); err != nil {
+		t.Fatalf("the old writer stores x's value: %v", err)
+	}
+	for _, dryRun := range []bool{true, false} {
+		out, err := lt.apply(t, dryRun)
+		if err == nil {
+			t.Fatalf("a handover with a writer still running must fail (dry run %t)\n%s", dryRun, out)
+		}
+		for _, want := range []string{"attribute y (id 2, integer) takes main column integer_01", "whatever the count",
+			"already running", "after this apply is recorded", "--writers-stopped orders"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("refusal output lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "row(s)") {
+			t.Fatalf("the uncommitted value was counted, so this test no longer shows a zero count refused:\n%s", out)
+		}
+	}
+	if gen := lt.active(t, 100); gen.Number != 1 {
+		t.Fatalf("schema moved to generation %d while a writer was running", gen.Number)
+	}
+
+	// The writer's value lands; the operator then stops it and says so, and
+	// the count still holds the handover until the value is moved.
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatalf("commit the old writer: %v", err)
+	}
+	if out, err := lt.applyStopped(t, false, "orders"); err == nil || !strings.Contains(out, "1 row(s)") ||
+		strings.Contains(out, "--writers-stopped orders") {
+		t.Fatalf("an acknowledged handover onto x's value = %v, want the count refusal alone\n%s", err, out)
+	}
+	lt.execf(t, "UPDATE %s SET integer_02 = integer_01, integer_01 = NULL WHERE ltbase_schema_id = 100", main)
+	out, err := lt.applyStopped(t, false, "orders")
+	if err != nil || !strings.Contains(out, "Recorded generation 2 of schema orders") ||
+		!strings.Contains(out, "generation 2 moves main column integer_01 to another attribute; start the writers only on the declaration this apply recorded") {
+		t.Fatalf("the acknowledged handover of the emptied column = %v\n%s", err, out)
+	}
+	one, two := lt.mainValues(t, rowA)
+	wantValue(t, "integer_01 of rowA", one, 0)
+	wantValue(t, "x's value in integer_02 of rowA", two, 9)
 }

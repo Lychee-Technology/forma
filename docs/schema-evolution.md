@@ -450,7 +450,9 @@ schema, attribute, column and remaining count. It counts with the
   column, and it refuses moving a retired entry off its column. A column an
   attribute left keeps its values, so binding another attribute to a main
   column any recorded generation bound to a different one is recorded only
-  once the column holds no value of the schema. A generation recorded before
+  once the column holds no value of the schema and `--writers-stopped` names
+  the schema: a writer already running is not re-checked by the gate and could
+  store the former owner's value after the count. A generation recorded before
   #741 that already holds such a pair is refused by every apply and by the
   start-up check; the repair, which keeps every attribute's values and
   verifies the column holds no value of the schema before it is recorded, is

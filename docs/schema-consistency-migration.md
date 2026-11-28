@@ -503,8 +503,30 @@ schema orders (id 100): attribute y (id 2, integer) takes main column integer_01
 
 To take such a column, stop every writer of the schema. Then move each value
 left in it to where its attribute stores it now, for example `x`'s values to
-`integer_02`, and clear the column for the schema. Taking a column no
-attribute has held needs no check.
+`integer_02`, and clear the column for the schema. Apply with
+`--writers-stopped orders`, and start the writers again only on the
+declaration that apply records. Taking a column no attribute has held needs no
+check.
+
+**Why the count needs stopped writers.** A zero count shows only that the
+column held no committed value when it was counted. A process that started on
+an earlier declaration keeps it while it runs, since the generation gate checks
+a process only at start-up. Such a process can store the former owner's value
+in the column at any moment: during the count, inside a transaction the count
+cannot see, or after the new generation is recorded. That value would then
+read as the new owner's, and nothing would show it. No query can rule such a
+writer out. So `apply-schema` records a takeover or a repair (below) only when
+`--writers-stopped` names the schema, a comma-separated list that can be
+repeated, and refuses it otherwise, even at a zero count:
+
+```text
+schema orders (id 100): this apply moves main column integer_01 from one attribute to another, which apply-schema records only once every writer of the schema is stopped, whatever the count of stored values: a process already running keeps the declaration it started on (the generation gate checks it only at start-up) and can store a former owner's value there at any time, before or after this apply is recorded, where it would read as the new owner's. Stop every process that writes schema orders and keep them stopped until the apply is recorded; then apply again with --writers-stopped orders
+```
+
+The flag is the operator's statement, not something the tool checks. With it,
+`apply-schema` still counts the column and refuses a value left there. After
+recording, it prints which columns moved and that the writers may start only
+on the declaration it recorded; the gate refuses an older one.
 
 A generation recorded before `#741` can already bind a retired attribute and a
 live one to one column. It is not grandfathered: `apply-schema` refuses every
@@ -527,10 +549,10 @@ shared column:
      `CREATE TABLE contact_text_01_hold AS SELECT ltbase_row_id, text_01 FROM entity_main WHERE ltbase_schema_id = 100 AND <the rows whose value is phone's>`;
    - clear the shared column for the schema
      (`UPDATE entity_main SET text_01 = NULL WHERE ltbase_schema_id = 100`).
-4. Apply the declaration from step 2. `apply-schema` lists the conflict it
-   repairs and counts the schema's rows of `--entity-main-table` whose shared
-   column still holds a value. It records the generation only when that count
-   is zero.
+4. Apply the declaration from step 2 with `--writers-stopped <schema>`.
+   `apply-schema` lists the conflict it repairs and counts the schema's rows of
+   `--entity-main-table` whose shared column still holds a value. It records
+   the generation only when that count is zero and the flag names the schema.
 5. Restore the saved values into the shared column
    (`UPDATE entity_main AS m SET text_01 = h.text_01 FROM contact_text_01_hold AS h WHERE m.ltbase_schema_id = 100 AND m.ltbase_row_id = h.ltbase_row_id`),
    check that the number of rows it updated equals the holding table's row
