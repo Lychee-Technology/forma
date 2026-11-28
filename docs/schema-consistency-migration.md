@@ -716,8 +716,11 @@ one is not grandfathered; fix the attributes file before deploying:
 
 - redeclare the attribute `bigint` or `numeric` and run `apply-schema`: a
   widening under the same binding, which the ledger allows
-  ([schema evolution](schema-evolution.md)), and which needs no data change,
-  since nothing is stored under the alias; or
+  ([schema evolution](schema-evolution.md)), and which needs no data change.
+  The alias reads the system column's stamp, which the wider type admits. The
+  attribute may also keep `eav_data` rows from before an EAV-to-bound
+  promotion, which the whole-row read still decodes under the declared type;
+  every value the narrower type admitted, the wider one admits too; or
 - if the attribute was meant to hold values of its own, add a new attribute
   bound to a `smallint_*`, `integer_*`, `bigint_*` or `double_*` column, or
   left in EAV. Moving the binding and the type in one apply is refused.
