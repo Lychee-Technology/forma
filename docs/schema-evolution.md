@@ -447,11 +447,14 @@ schema, attribute, column and remaining count. It counts with the
 - A retired entry also keeps its main column (#741). `apply-schema` refuses a
   generation that binds one main column to more than one entry, retired ones
   included, so an entry hand-deleted from the attributes file still holds its
-  column, and it refuses moving a retired entry off its column. A generation
-  recorded before #741 that already holds such a pair is refused by every
-  apply and by the start-up check; the repair, which verifies the column holds
-  no value of the schema, is in
-  [schema-consistency-migration.md](schema-consistency-migration.md#removing-an-attribute-342).
+  column, and it refuses moving a retired entry off its column. A column an
+  attribute left keeps its values, so binding another attribute to a main
+  column any recorded generation bound to a different one is recorded only
+  once the column holds no value of the schema. A generation recorded before
+  #741 that already holds such a pair is refused by every apply and by the
+  start-up check; the repair, which keeps every attribute's values and
+  verifies the column holds no value of the schema before it is recorded, is
+  in [schema-consistency-migration.md](schema-consistency-migration.md#removing-an-attribute-342).
 - Rollback is a roll-forward: a new generation with the old content, judged by
   the same rules.
 

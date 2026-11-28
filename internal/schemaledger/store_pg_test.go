@@ -228,3 +228,29 @@ func TestGateRefusesAGenerationThatBindsAColumnTwice(t *testing.T) {
 		t.Fatalf("pointer = %d (%t, %v), want generation 1 left in place", n, ok, err)
 	}
 }
+
+// TestReadBindingsAnswersEveryColumnAnyGenerationBound: x leaves integer_01
+// for integer_02 and y is EAV-only; the bindings still show integer_01 as
+// x's, once per attribute and column (#741).
+func TestReadBindingsAnswersEveryColumnAnyGenerationBound(t *testing.T) {
+	pool, registry := ledgerFixture(t)
+	ctx := context.Background()
+	if err := writeCommitted(t, pool, registry, record(0, "h1", bound(1, "x", forma.ValueTypeInteger, "integer_01"),
+		eav(2, "y", forma.ValueTypeText))); err != nil {
+		t.Fatalf("Write generation 1: %v", err)
+	}
+	for i, hash := range []string{"h2", "h3"} {
+		if err := writeCommitted(t, pool, registry, record(int64(i+1), hash, bound(1, "x", forma.ValueTypeInteger, "integer_02"),
+			eav(2, "y", forma.ValueTypeText))); err != nil {
+			t.Fatalf("Write generation %d: %v", i+2, err)
+		}
+	}
+	got, err := ReadBindings(ctx, pool, registry, 9)
+	if err != nil {
+		t.Fatalf("ReadBindings: %v", err)
+	}
+	want := []Entry{{AttrID: 1, Name: "x", Column: "integer_01"}, {AttrID: 1, Name: "x", Column: "integer_02"}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("ReadBindings = %+v, want %+v", got, want)
+	}
+}

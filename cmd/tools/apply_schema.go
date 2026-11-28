@@ -80,7 +80,7 @@ func runApplySchema(ctx context.Context, args []string) error {
 	}
 	var opts ledgerToolOptions
 	pg, portErr := registerLedgerFlags(flags, &opts)
-	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema reads stored values in: the whole-second images of an iso8601 to rfc3339 change, and the values left in a main column whose conflict a declaration repairs")
+	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema reads stored values in: the whole-second images of an iso8601 to rfc3339 change, and the values left in a main column whose conflict a declaration repairs or that it binds to an attribute another one held")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -163,21 +163,40 @@ func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]sche
 			refusals = append(refusals, fmt.Sprintf("schema %s (id %d) has no active generation; run baseline-schema first", target.name, target.id))
 			continue
 		}
+		if active.Bindings, err = schemaledger.ReadBindings(ctx, tx, opts.schemaTable, target.id); err != nil {
+			return nil, nil, fmt.Errorf("read the main-column bindings of schema %s: %w", target.name, err)
+		}
 		plan := schemaledger.PlanApply(active, decl)
 		plans = append(plans, plan)
 		refusals = append(refusals, plan.Refusals()...)
-		unmigrated, err := unmigratedRFC3339Changes(ctx, tx, opts.entityMain, target.name, active, plan)
-		if err != nil {
-			return nil, nil, err
-		}
-		refusals = append(refusals, unmigrated...)
-		unverified, err := unverifiedColumnRepairs(ctx, tx, opts.entityMain, plan)
+		unverified, err := unverifiedStoredValues(ctx, tx, opts.entityMain, target.name, active, plan)
 		if err != nil {
 			return nil, nil, err
 		}
 		refusals = append(refusals, unverified...)
 	}
 	return plans, refusals, nil
+}
+
+// unverifiedStoredValues refuses each change of plan that reads stored data
+// and finds it not ready: an iso8601 to rfc3339 change with whole-second
+// images left (#842), and a main-column repair or handover whose column
+// still holds a value of the schema (#741).
+func unverifiedStoredValues(ctx context.Context, tx pgx.Tx, entityMain, schemaName string, active schemaledger.Generation,
+	plan schemaledger.Plan) ([]string, error) {
+	refusals, err := unmigratedRFC3339Changes(ctx, tx, entityMain, schemaName, active, plan)
+	if err != nil {
+		return nil, err
+	}
+	repairs, err := unverifiedColumnRepairs(ctx, tx, entityMain, plan)
+	if err != nil {
+		return nil, err
+	}
+	handovers, err := unverifiedColumnHandovers(ctx, tx, entityMain, plan)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(refusals, repairs...), handovers...), nil
 }
 
 // registerEntityMainFlag registers --entity-main-table with the default
@@ -234,6 +253,9 @@ func printApplyPlans(out io.Writer, plans []schemaledger.Plan) {
 		}
 		for _, r := range plan.Repairs {
 			fmt.Fprintf(out, "  repairs the conflict of generation %d, where %s\n", plan.From, r)
+		}
+		for _, h := range plan.Handovers {
+			fmt.Fprintf(out, "  %s; recorded only once the column holds no value of the schema\n", h)
 		}
 	}
 }

@@ -96,6 +96,35 @@ func ReadActive(ctx context.Context, q Querier, registry string, schemaID int16)
 	return Generation{SchemaID: schemaID, Number: number, Hash: hash, Entries: entries}, true, nil
 }
 
+// ReadBindings answers every main-column binding any recorded generation of
+// schemaID held, one entry per attribute id and column, ordered by column
+// and then attribute id. Only AttrID, Name and Column are set. A column an
+// attribute left keeps the values it stored there, and nothing records
+// whose a value is, so apply-schema judges a column an entry takes against
+// every attribute that ever held it (#741).
+func ReadBindings(ctx context.Context, q Querier, registry string, schemaID int16) ([]Entry, error) {
+	t := TablesFor(registry)
+	query := fmt.Sprintf("SELECT DISTINCT attr_id, attr_name, column_name FROM %s WHERE schema_id = $1 AND column_name <> '' "+
+		"ORDER BY column_name, attr_id", t.Attribute)
+	rows, err := q.Query(ctx, query, schemaID)
+	if err != nil {
+		return nil, wrapReadError(err, registry)
+	}
+	bindings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) {
+		var e Entry
+		var column string
+		if err := row.Scan(&e.AttrID, &e.Name, &column); err != nil {
+			return Entry{}, fmt.Errorf("failed to scan ledger binding: %w", err)
+		}
+		e.Column = forma.MainColumn(column)
+		return e, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the main-column bindings of schema id %d: %w", schemaID, err)
+	}
+	return bindings, nil
+}
+
 const entryColumns = "attr_id, attr_name, value_type, items_type, column_name, encoding, retired"
 
 func readEntries(ctx context.Context, q Querier, t Tables, schemaID int16, number int64) ([]Entry, error) {

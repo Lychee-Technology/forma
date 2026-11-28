@@ -168,15 +168,19 @@ apply-schema
 主表列的归属按整个 generation 判断（#741）：要记录的 generation 中任何一个主表列绑定到多于一个条目（retired 条目也算）都会被拒绝，
 错误列出 schema、列、两个属性与处理方法。从 attributes 文件中手工删除的条目仍由 ledger 作为 retired 带入，因此仍占有它的列；
 把 retired 条目移出其列（无论保持 retired 还是重新加入）也被拒绝。#741 之前记录、已含这种冲突的 active generation 不予保留：
-每次 apply（包括其自身文件）都拒绝，数据面也拒绝启动。唯一的修复是：停止该 schema 的所有写入进程，手工迁移并清空该列（#730），
-再 apply 一份把冲突条目中除一个以外都绑定到空闲列的声明；`apply-schema` 统计 `-entity-main-table` 中该 schema 在该列仍有值的行数，
-为零时才记录。工具不删除任何数据。详见 `docs/schema-consistency-migration.md`。
+每次 apply（包括其自身文件）都拒绝，数据面也拒绝启动。唯一的修复不丢失任何属性的值：停止该 schema 的所有写入进程（包括 CDC），
+把移走的各属性的值复制到其新列，把留在该列的属性的值按 row id 保存到临时表，再清空该列（手工迁移，#730）；
+然后 apply 一份把冲突条目中除一个以外都绑定到从未被占用的列的声明，`apply-schema` 统计 `-entity-main-table` 中该 schema 在该列仍有值的行数，
+为零时才记录；记录后、任何写入进程启动前，把保存的值恢复到该列。
+属性移出某列后，其值仍留在该列：声明把一个属性（新增或改绑定）绑定到 ledger 任一 generation 记录为其他属性所有的主表列时，
+`apply-schema` 同样统计该列仍有值的行数，为零时才记录；先把这些值移到其属性现在的存储位置并清空该列。
+工具不删除任何数据。详见 `docs/schema-consistency-migration.md`。
 
 选项（数据库选项及其环境变量默认值与 `init-db` 相同）：
 - `-schema-dir`（`SCHEMA_DIR`，必填）：JSON Schema 目录。
 - `-schema`：只处理这个已注册的 schema；省略时处理全部。
 - `-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）。
-- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339`，或修复主表列冲突时读取。
+- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339`、修复主表列冲突，或把属性绑定到其他属性曾占用的主表列时读取。
 - `-dry-run`：只报告将要记录的变更，不写入。
 
 示例：

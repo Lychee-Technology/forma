@@ -144,6 +144,12 @@ type Generation struct {
 	Number   int64
 	Hash     string
 	Entries  []Entry
+	// Bindings is every main-column binding a recorded generation of the
+	// schema held, earlier generations included, one entry per attribute
+	// and column, with only AttrID, Name and Column set (ReadBindings,
+	// #741). PlanApply judges a column an entry takes against it as well as
+	// against Entries. ReadActive leaves it empty; apply-schema reads it.
+	Bindings []Entry
 }
 
 func (g Generation) entryByID() map[int16]Entry {

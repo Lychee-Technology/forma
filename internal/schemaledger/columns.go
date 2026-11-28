@@ -85,13 +85,18 @@ func (c ColumnConflict) newConflictReason() string {
 }
 
 // recordedConflictReason explains a conflict an active generation already
-// holds, with the one repair the ledger accepts.
+// holds, with the one repair the ledger accepts. The repair keeps the
+// values of every attribute, the one that stays on the column included: the
+// operator saves them, the tool verifies the column is empty, and the
+// staying attribute's values are restored afterwards.
 func (c ColumnConflict) recordedConflictReason(generation int64) string {
 	return fmt.Sprintf("active generation %d already records that %s, so the values stored in %s cannot be attributed to "+
-		"either attribute. Repair it by hand: stop every writer of the schema, move the values that belong to each attribute "+
-		"kept off the column to a column no entry holds and clear %s for the schema (a manual migration, #730), then apply a "+
-		"declaration that binds all but one of them elsewhere; apply-schema records it only once %s holds no value of the schema "+
-		"(docs/schema-consistency-migration.md, Removing an attribute)", generation, c, c.Column, c.Column, c.Column)
+		"either attribute. Repair it by hand, losing no value: stop every writer of the schema; decide which attribute each "+
+		"value belongs to; copy the values of each attribute you move off the column to its new column, a column no attribute "+
+		"has held, and save those of the one that stays into a holding table keyed by row id; clear %s for the schema (a manual "+
+		"migration, #730); apply a declaration that binds all but one of them elsewhere, which apply-schema records only once "+
+		"%s holds no value of the schema; then restore the saved values into %s before any writer starts "+
+		"(docs/schema-consistency-migration.md, Removing an attribute)", generation, c, c.Column, c.Column, c.Column, c.Column)
 }
 
 // declaredNames names the entries of the conflict that are not retired, or

@@ -30,6 +30,11 @@ type Plan struct {
 	// the caller records the plan only once each column holds no value of
 	// the schema.
 	Repairs []ColumnConflict
+	// Handovers are the main columns an entry of the plan takes that
+	// another attribute held in a recorded generation. The values that
+	// attribute left there would read as the taker's, so the caller records
+	// the plan only once each column holds no value of the schema.
+	Handovers []ColumnHandover
 }
 
 // Unchanged reports a declaration identical to the active generation's
@@ -68,7 +73,9 @@ func (p Plan) reasons(v Verdict) []string {
 // conflict is refused even by a declaration with its hash. The one way out
 // is a plan that binds all but one of the conflicting entries elsewhere:
 // it lists the conflict in Repairs, which the caller verifies against the
-// stored data before recording.
+// stored data before recording. Taking a main column another attribute
+// held in a recorded generation, even one it has since left, is listed in
+// Handovers, which the caller verifies the same way.
 func PlanApply(active Generation, decl Declaration) Plan {
 	plan := Plan{SchemaName: decl.SchemaName, SchemaID: decl.SchemaID, From: active.Number}
 	if decl.Hash == active.Hash {
@@ -79,6 +86,7 @@ func PlanApply(active Generation, decl Declaration) Plan {
 	recorded := ColumnConflicts(active.Entries)
 	plan.Entries, plan.Changes = planEntries(active, decl, conflictedColumns(recorded))
 	plan.judgeColumns(recorded)
+	plan.judgeHandovers(active)
 	sortEntries(plan.Entries)
 	sortChanges(plan.Changes)
 	return plan

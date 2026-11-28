@@ -485,22 +485,58 @@ A retired entry also keeps its column: a declaration that moves it to another
 column or to EAV-only, whether it stays retired or is re-added, is refused.
 Re-add it on its recorded column; moving a live attribute is a later apply.
 
+**A column an attribute left.** Moving a live attribute to another column
+leaves the values it stored in the old one, and nothing records whose a stored
+value is. So a column stays associated with every attribute any recorded
+generation bound to it, not only the active one. When a declaration binds an
+attribute, by an addition or a binding change, to a main column that the
+ledger records as another attribute's in any generation, `apply-schema` lists
+the takeover and counts the schema's rows of `--entity-main-table` whose column
+still holds a value. It records the generation only when that count is zero.
+The check applies whether the former owner leaves in the same apply or in an
+earlier one, such as re-adding a retired `x` on `integer_01`, then moving `x`
+to `integer_02`, then adding `y` on `integer_01`:
+
+```text
+schema orders (id 100): attribute y (id 2, integer) takes main column integer_01, which the ledger records as bound to attribute x (id 1) in an earlier generation, and 1 row(s) of entity_main still hold a value in integer_01: nothing records which attribute each belongs to, so they would read as y's. Stop every writer of the schema, move each value to where the attribute it belongs to stores it now and clear integer_01 for the schema (a manual migration, #730), or bind y to a column no attribute has held; then apply again
+```
+
+To take such a column, stop every writer of the schema. Then move each value
+left in it to where its attribute stores it now, for example `x`'s values to
+`integer_02`, and clear the column for the schema. Taking a column no
+attribute has held needs no check.
+
 A generation recorded before `#741` can already bind a retired attribute and a
 live one to one column. It is not grandfathered: `apply-schema` refuses every
 declaration of that schema, the active generation's own files included, and
 the data plane refuses to start on it (the generation gate). Nothing records
 which attribute each value in that column belongs to, so no tool can repair it
-for you, and none deletes anything. The one repair the ledger accepts:
+for you, and none deletes anything. The one repair the ledger accepts keeps
+the values of every conflicting attribute, including the one that stays on the
+shared column:
 
-1. Stop every writer of the schema.
-2. Decide by hand, from the application's history, which values belong to
-   which attribute. Copy the values of each attribute you will move off the
-   column to the column it will move to, and clear the shared column for the
-   schema. This is a manual migration (`#730`).
-3. Apply a declaration that binds all but one of the conflicting entries to a
-   column no entry holds. `apply-schema` lists the conflict it repairs and
-   counts the schema's rows of `--entity-main-table` whose shared column still
-   holds a value. It records the generation only when that count is zero.
+1. Stop every writer of the schema, CDC runs included, until the last step is
+   done.
+2. Choose the one entry that stays on the shared column. Bind each other entry
+   to a column no attribute has held: a retired entry may move here too.
+3. Decide by hand, from the application's history, which values belong to
+   which attribute. This is a manual migration (`#730`). In one transaction:
+   - copy the values of each attribute that moves to the column it moves to;
+   - save the values of the attribute that stays into a holding table keyed
+     by row id, for example
+     `CREATE TABLE contact_text_01_hold AS SELECT ltbase_row_id, text_01 FROM entity_main WHERE ltbase_schema_id = 100 AND <the rows whose value is phone's>`;
+   - clear the shared column for the schema
+     (`UPDATE entity_main SET text_01 = NULL WHERE ltbase_schema_id = 100`).
+4. Apply the declaration from step 2. `apply-schema` lists the conflict it
+   repairs and counts the schema's rows of `--entity-main-table` whose shared
+   column still holds a value. It records the generation only when that count
+   is zero.
+5. Restore the saved values into the shared column
+   (`UPDATE entity_main AS m SET text_01 = h.text_01 FROM contact_text_01_hold AS h WHERE m.ltbase_schema_id = 100 AND m.ltbase_row_id = h.ltbase_row_id`),
+   check that the number of rows it updated equals the holding table's row
+   count, and only then drop the holding table and restart the writers. The
+   column now belongs to the staying attribute alone, so its values read as
+   its own again.
 
 The count reads the Postgres main table only. A value flushed to parquet
 while both entries were active went out under the attribute the flushing
