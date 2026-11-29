@@ -57,6 +57,22 @@ Forma Tools CLI
     OLTP 读取与该行的每次更新都会拒绝它，`pgx` 热腿（#857 起的默认）下含该未刷新行的联邦查询页也会失败。
     每一条都报为失败，附行与存储的图像；API 无法修复，需用 SQL 改写该列，见 `docs/schema-consistency-migration.md`。
   详见 `docs/schema-consistency-migration.md`。
+- `census-scalar-shapes`：只读普查 EAV 中标量属性下存储的数组元素（#922）。#696 之前，仅报告的更新校验会把 `["a"]`
+  写成标量属性在 `array_indices = "0"` 的元素记录，读回为 `["a"]`。非空的 `array_indices` 本身不算异常：
+  只有标量属性的索引层数超过其 `ArrayAncestors` 允许的层数才算已确认异常。元数据无法确定祖先的属性（未推导祖先的
+  schema 中的点号属性，或可能是对象也可能是数组的祖先，#923）单独报为 unknown，不计入异常：每个这样的祖先在对象分支少存一层索引，
+  `n` 个祖先中有 `k` 个时，`n-k+1` 到 `n` 层都报为 unknown。报告单独列出每个这样的属性（含 unknown 层数与原因），
+  无论其是否有记录。
+  普查前在同一只读快照内核对每个 schema 加载的声明（两个文件的内容哈希）就是其 active generation：
+  generation gate 允许比 active 更旧、缺少后来新增属性的声明，也不判定 JSON Schema 文档，因此哈希不同或无 baseline 时不执行，
+  并列出目录未声明而 active generation 中仍有效的属性；`-schema-dir` 须指向 `apply-schema` 最近记录的声明。
+  registry 在快照开始前加载，因此同一快照内还核对 schema registry 表中的 schema 名与 id 就是 registry 加载的那些：
+  其间新注册（`init-db` 或 `apply-schema`）、注销或改号的 schema 会使其记录落在普查之外，此时不执行并逐个列出，重新运行即可。
+  按 schema 与属性报告范围、计数和脱敏示例（只有行键和存值的列，不含值）。退出码：0 无发现 / 2 有已确认或 unknown 记录 /
+  1 未执行（无法连接、无法加载 schema、目录不是 active 声明、已注册 schema 在加载后变化或读表时输出 `census not performed: ...`，不会报告为 0）。不做修复。
+  选项：数据库选项同 `init-db`；`-schema-dir`（`SCHEMA_DIR`，必填）、`-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）、
+  `-eav-table`（`EAV_TABLE`，默认 `eav_dev`）、`-examples`（每个属性的示例数，默认 5，0 为不输出）。
+  详见 `docs/schema-consistency-migration.md` 的 "Array elements under scalar attributes (`#922`)"。
 
 generate-attributes
 -------------------
