@@ -440,14 +440,22 @@ records in place.
    queued for the next flush, and so is every row holding a record of an
    attribute the active generation records retired, mirrored or not (see
    **Tiers**). A pass that leaves every row mirrored records itself complete
-   under the freeze it ran in. It refuses to run on a declaration `apply-schema`
+   under the freeze it ran in, together with the promotions it covered
+   (`backfilled_targets`, `eavpromote.PassKey`). It refuses to run on a declaration `apply-schema`
    refuses, so it never touches a column another attribute holds or held
    (#741), nor a system column (see **System columns**). It exits non-zero
    while any row does not mirror, and lists each such row. The fence stays up
    either way. `--dry-run` raises no fence and changes nothing.
 2. `apply-schema` with the same declaration. It refuses the promotion unless
-   the schema's fence is up and drained and a backfill pass completed under
-   that very freeze (`promotionstate.Armed`). In the transaction that records
+   the schema's fence is up and drained and a backfill pass over exactly the
+   promotions this declaration activates completed under that very freeze
+   (`promotionstate.Armed`). A pass over another declaration of the schema,
+   one that promoted fewer attributes or other ones, arms nothing: it queued
+   no row of a promotion it did not cover. A retired attribute whose rows an
+   earlier pass queued, before a release and a flush on the old declaration
+   consumed them, would otherwise activate with its published rows lacking it
+   (`TestApplyRequiresThePassToCoverEveryPromotionItActivates`,
+   `TestAPassOverAnotherDeclarationArmsNoActivation`). In the transaction that records
    the generation, it judges every row with the backfill's own verdicts
    (`eavpromote.Verify`) and refuses while any row does not mirror, naming the
    schema, attribute, column and the count of each kind. In the same
@@ -573,8 +581,16 @@ retires the attribute. Every CDC transaction that marks entries flushed (a
 flush's publication, an init's handoff) therefore checks the fence first
 (`cdcv2.Config.Fence`). The marks are refused while the schema is frozen, and
 refused from a run that loaded a generation below the writer floor, even when
-that run's `RequireUnchanged` check passed before the apply. A flush that
-starts while the schema is frozen skips it before staging anything
+that run's `RequireUnchanged` check passed before the apply. The check is
+never absent. The V2 writer refuses to flush or init without one
+(`cdcv2.ErrNoFence`). A run must be able to name the schema registry table the
+state lives beside, from `CDCConfig.SchemaRegistryTable` or from the gated
+registry it was loaded through, or it is refused before any I/O
+(`cdc.ErrSchemaRegistryTableRequired`). A caller-supplied registry that is not
+the generation gate's cannot say which generation it loaded, so a run on one
+flushes a schema only while no promotion of it is frozen or has activated
+(`TestAPublicFlushOnACallerRegistryNeverConsumesAPromotionsRepublishWork`). A
+flush that starts while the schema is frozen skips it before staging anything
 (`TestWiredFlushLeavesAFencedSchemasEntriesDirty`,
 `TestPromotionRepublishWorkSurvivesAFlushBeforeTheApply`)
 (`TestPromotionRepairRepublishesARowFlushedFromANullColumn`,
