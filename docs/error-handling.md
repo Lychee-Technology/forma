@@ -199,8 +199,9 @@ consult the JSON Schema document. Two points check it:
   rule (a pre-#204 attributes file, or `["a"]` admitted by report-only
   validation) reads back as that array, and an update that does not address
   it writes it back unchanged, as before. Sending an array for that attribute
-  is refused. Sending a scalar replaces the array. Finding such rows is
-  #922's.
+  is refused. Sending a scalar replaces the array. `forma-tools
+  census-scalar-shapes` counts such rows (#922,
+  [schema-consistency-migration.md](schema-consistency-migration.md#array-elements-under-scalar-attributes-922)).
 
 Placement follows the indices the write stores. The walk gives the first
 array it crosses the first index, and the read places that index in the

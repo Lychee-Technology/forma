@@ -1018,6 +1018,73 @@ after `#372`, which already carry the one-element list the rewritten row
 produces; parquet written before `#372` holds `[]` for the row and serves that
 from the warm/cold tiers until the entity is written again.
 
+### Array elements under scalar attributes (`#922`)
+
+Before `#696`/`#924`, report-only update validation let an array through to an
+EAV scalar: `{"name": ["a"]}` stored an element record at
+`array_indices = '0'`, which reads back as `["a"]`. The write path now refuses
+such an update, but rows stored before it keep the array, and an update that
+does not address the attribute writes it back unchanged
+([error-handling.md](error-handling.md)). `census-scalar-shapes` counts them.
+It is a census, not a pre-flight check: it is not part of
+`validate-schema-consistency`, and it changes nothing.
+
+```bash
+go run ./cmd/tools census-scalar-shapes -schema-dir schemas \
+  -schema-table schema_registry -eav-table eav_dev
+```
+
+It loads the schemas the way the server does (the generation gate included),
+then reads every EAV record with a non-empty `array_indices` in one read-only,
+repeatable-read transaction. A non-empty `array_indices` is not an anomaly by
+itself: the writer stores one index per array of objects it crosses, so
+`items.parts.code` under `items[]` and `items[].parts[]` legitimately holds
+`'0,1'`. A record is a **verified anomaly** only when its attribute is a scalar
+and it holds more indices than the attribute's `ArrayAncestors`. List
+attributes are not censused. Records under an unregistered schema, a retired
+attribute or an unknown `attr_id` are counted as outside the census
+(`validate-schema-consistency` reports those).
+
+Where the metadata cannot say how many indices an attribute allows, its records
+are reported as **unknown**, separately, and are not counted as anomalies:
+
+- a dotted attribute of a schema whose ancestry the registry did not derive
+  (`#705`, `#937`; the reason names the attributes the document does not
+  resolve). A top-level attribute has no ancestor either way, so its depth is
+  still known;
+- records at exactly the allowed depth under an ancestor that may be an object
+  as well as an array (a `type` list including `"object"`, no `type`, or a
+  `$ref` the census does not follow, `#923`): in the object branch the same
+  record is an element under the scalar. `["array", "null"]` has no object
+  branch and is not ambiguous. Records past the allowed depth are still
+  verified anomalies.
+
+Example output:
+
+```text
+Verified anomalies: 3 record(s) under 2 attribute(s)
+- schema=order schema_id=100 attribute=items.sku attr_id=4 storage=eav allowed_depth=1 records=1 rows=1 depths=2:1
+    example: row_id=eff6e4b8-36ca-4a45-a08a-516e88f20923 array_indices="0,0" value_in=value_text
+- schema=order schema_id=100 attribute=name attr_id=1 storage=eav allowed_depth=0 records=2 rows=1 depths=1:2
+    example: row_id=eff6e4b8-36ca-4a45-a08a-516e88f20923 array_indices="0" value_in=value_text
+Unknown (the metadata cannot resolve the attribute's ancestry; not counted as anomalies): none
+```
+
+`rows` counts the entity rows holding the attribute's records; the summary
+line gives no row total, since one row can hold records under several
+attributes. Examples are sanitized: a record's key and the column holding its
+value, never the value (`-examples`, default 5 per attribute, 0 for none). An
+attribute whose schema document declares an array while its attributes entry
+is a scalar is annotated: such records may be a list the attributes entry
+describes wrongly (an entry written before `#204`) rather than elements an
+update stored.
+
+Exit status: 0 when nothing is reported, 2 when any verified or unknown record
+is, 1 when the census did not run. An environment it cannot reach, a registry
+it cannot load or a table it cannot read exits 1 with
+`census not performed: ...` naming the target, so it is never reported as
+holding no anomalies. Repairing what the census finds is out of its scope.
+
 ### EAV integer values past their declared width (`#501`)
 
 Example validator output:

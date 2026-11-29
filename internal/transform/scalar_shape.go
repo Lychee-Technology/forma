@@ -123,7 +123,7 @@ func sizedKind(kind string, n int) string {
 // admitting ["a"]), and an update that does not address it writes it back as
 // stored, as it always has. A caller's value replaces such a container whole
 // (mergeMaps), so a container is never partly the caller's and partly the
-// stored row's. Finding and repairing those rows is #922's.
+// stored row's. The census-scalar-shapes tool counts those rows (#922).
 func checkMergedScalarShapes(data map[string]any, cache forma.SchemaAttributeCache) error {
 	return findScalarShape(nil, data, nil, cache)
 }
