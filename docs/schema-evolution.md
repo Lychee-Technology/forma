@@ -423,8 +423,9 @@ schema, attribute, column and remaining count. It counts with the
   `cdc-flush` and `cdc-init` refuse to start when a schema has no active
   generation, or when an attribute they declare is missing from the active
   generation or differs from it in name, type, `items_type` or binding. They
-  also refuse a schema whose active generation records one main column for
-  more than one attribute (#741), whatever they declare. One
+  also refuse a schema whose ledger shows an attribute sharing a main column
+  with another while the active generation or the declaration holds it as
+  active (#741). One
   query reads every schema, and the refusal lists each failing one. Lacking
   an attribute the active generation has is allowed: that is an older process.
   A differing retired flag is allowed too, so a process from before a removal
@@ -456,11 +457,14 @@ schema, attribute, column and remaining count. It counts with the
   or one that moves away in the same apply. The check covers the whole
   generation the apply would record, carried entries included, and reads
   ledger entries only, never stored values; a column is therefore never
-  released, and a read-only alias of a system column is exempt. An active
-  generation that already records one column for two attributes, which a
-  release before #741 could record, is refused at start and by every apply
-  that leaves an entry on that column; the repair moves every entry off it and
-  no stored value. See
+  released, and a read-only alias of a system column is exempt. A release
+  before #741 could record two attributes on one column, at the same time or
+  one after the other; each of them may have read, and flushed to parquet
+  under its own name, the other's values. While such an attribute is active
+  in the active generation or in a process's declaration, the process is
+  refused at start, and every apply that keeps one active is refused. The
+  repair retires every one of them for good, and no other attribute may take
+  the column or their names; it moves no stored value. See
   [Main-column ownership in the generation ledger](./schema-consistency-migration.md#main-column-ownership-in-the-generation-ledger-741).
   The ledger's history starts at a schema's baseline, so a binding from before
   it is not known.

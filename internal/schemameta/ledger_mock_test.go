@@ -13,10 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// expectActiveLedger expects the generation gate's query and answers it with
-// generation 1 of each schema holding exactly the attributes file in dir, as
-// if baseline-schema had recorded it: a loader test that is not about the
-// gate sees it admit the declaration.
+// expectActiveLedger expects the generation gate's queries and answers them
+// with generation 1 of each schema holding exactly the attributes file in
+// dir, as if baseline-schema had recorded it, and with that generation's
+// main-column bindings as the ledger's history: a loader test that is not
+// about the gate sees it admit the declaration.
 func expectActiveLedger(t *testing.T, mock pgxmock.PgxPoolIface, dir string, schemas map[string]int16) {
 	t.Helper()
 	rows := pgxmock.NewRows([]string{"schema_id", "active_generation", "attr_id", "attr_name",
@@ -26,14 +27,19 @@ func expectActiveLedger(t *testing.T, mock pgxmock.PgxPoolIface, dir string, sch
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool { return schemas[names[i]] < schemas[names[j]] })
+	holders := pgxmock.NewRows([]string{"schema_id", "column_name", "attr_id", "attr_name", "generation"})
 	for _, name := range names {
 		for _, e := range fileEntries(t, filepath.Join(dir, name+"_attributes.json")) {
 			itemsType, column, encoding := string(e.ItemsType), string(e.Column), string(e.Encoding)
 			rows.AddRow(schemas[name], int64(1), &e.AttrID, &e.Name, ptr(string(e.ValueType)),
 				&itemsType, &column, &encoding, ptr(e.Retired))
+			if column != "" {
+				holders.AddRow(schemas[name], column, e.AttrID, e.Name, int64(1))
+			}
 		}
 	}
 	mock.ExpectQuery(`LEFT JOIN`).WillReturnRows(rows)
+	mock.ExpectQuery(`GROUP BY schema_id, column_name, attr_id`).WillReturnRows(holders)
 }
 
 func fileEntries(t *testing.T, path string) []schemaledger.Entry {

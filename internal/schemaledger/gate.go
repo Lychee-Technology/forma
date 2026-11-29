@@ -15,10 +15,13 @@ import (
 // hold as active: it refuses to start.
 var ErrNotActive = errors.New("the declaration is not the active generation")
 
-// ErrColumnConflict reports an active generation that records one main
-// column for more than one entry (#741). No process starts on it, whatever
-// it declares, until apply-schema records a generation that repairs it.
-var ErrColumnConflict = errors.New("the active generation records a main column for more than one attribute")
+// ErrColumnConflict reports an attribute that shares a main column (#741):
+// the ledger has recorded the column for it and for a different attribute,
+// at the same time or one after the other. No process starts while the
+// active generation records such an attribute as active, whatever it
+// declares, nor on a declaration that holds one as active, until
+// apply-schema records a generation that retires every one of them.
+var ErrColumnConflict = errors.New("an attribute shares a main column with another attribute")
 
 // Contained answers why decl cannot run against the active generation, and
 // nothing when it can. Every attribute decl holds, retired ones included,
@@ -50,11 +53,18 @@ func Contained(decl Declaration, active Generation) []string {
 // schema's active generation, read for every schema in one query, and
 // answers the generation each schema runs on. It refuses, naming every
 // failing schema, when a schema has no baseline, when Contained finds a
-// problem, or when the active generation records a main column for more
-// than one entry: a declaration cannot show that conflict, since the entry
-// it lacks may be the other one.
+// problem, or when the active generation or the declaration holds as active
+// an attribute that shares a main column (ownership.go). That is judged
+// against every binding the schema's ledger has recorded, read for every
+// schema in a second query: a declaration cannot show it, since the entry
+// it lacks may be the other one, and nor can the active generation, since
+// the other one may have left the column in an earlier generation.
 func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]int64, error) {
 	active, err := readAllActive(ctx, q, registry)
+	if err != nil {
+		return nil, err
+	}
+	held, err := readAllHolders(ctx, q, registry)
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +77,11 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 			refusals = append(refusals, label+": has no active generation (no baseline); run baseline-schema")
 			continue
 		}
-		shared := columnConflictProblems(gen)
+		shared := sharingProblems(gen, held[decl.SchemaID], decl)
 		if len(shared) > 0 {
 			conflicts = append(conflicts, label+": "+strings.Join(shared, "; ")+
-				"; run apply-schema, which names every entry that must leave the column, and apply that repair before any process starts")
+				"; such an attribute may read values another attribute wrote, and only runs retired. Run apply-schema, "+
+				"which names every attribute to retire, apply that repair, and start every process on the repaired declaration")
 		}
 		problems := Contained(decl, gen)
 		if len(problems) > 0 {

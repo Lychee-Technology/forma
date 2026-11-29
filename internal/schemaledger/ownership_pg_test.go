@@ -3,9 +3,11 @@ package schemaledger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
 )
 
@@ -50,56 +52,94 @@ func TestReadHoldersAnswersEveryBindingAnyGenerationRecorded(t *testing.T) {
 }
 
 // TestGateRefusesAnActiveGenerationThatSharesAColumn: a generation an
-// earlier release recorded holds x and y on one column. Each process's own
-// declaration is contained in it, the one from before the removal and the
-// one after, and both would write the column, so neither starts.
-func TestGateRefusesAnActiveGenerationThatSharesAColumn(t *testing.T) {
+
+// requireGateRefusesSharing asserts that the gate refuses d with
+// ErrColumnConflict alone, naming every want.
+func requireGateRefusesSharing(t *testing.T, pool *pgxpool.Pool, registry, name string, d Declaration, wants ...string) {
+	t.Helper()
+	_, err := Gate(context.Background(), pool, registry, []Declaration{d})
+	if !errors.Is(err, ErrColumnConflict) || errors.Is(err, ErrNotActive) {
+		t.Fatalf("Gate for the declaration %s = %v, want ErrColumnConflict alone", name, err)
+	}
+	for _, want := range append([]string{"schema orders (id 9)", "only runs retired", "Run apply-schema"}, wants...) {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("Gate error for the declaration %s lacks %q:\n%v", name, want, err)
+		}
+	}
+}
+
+func writeGenerations(t *testing.T, pool *pgxpool.Pool, registry string, generations ...[]Entry) {
+	t.Helper()
+	for i, entries := range generations {
+		if err := writeCommitted(t, pool, registry, record(int64(i), fmt.Sprintf("h%d", i+1), entries...)); err != nil {
+			t.Fatalf("Write generation %d: %v", i+1, err)
+		}
+	}
+}
+
+// TestGateRefusesAnActiveSharerOfAColumn: a generation an earlier release
+// recorded holds x and y on one column. Each process's own declaration is
+// contained in it, the one from before the removal and the one after, and
+// both would read and write the column, so neither starts. Once both are
+// retired, the repaired declaration starts and neither earlier one does,
+// though the gate admits a differing retired flag otherwise.
+func TestGateRefusesAnActiveSharerOfAColumn(t *testing.T) {
 	pool, registry := ledgerFixture(t)
 	ctx := context.Background()
-	if err := writeCommitted(t, pool, registry, record(0, "h1", onColumn(1, "x", col1))); err != nil {
-		t.Fatalf("Write generation 1: %v", err)
-	}
-	if err := writeCommitted(t, pool, registry, record(1, "h2", retiredOn(1, "x", col1), onColumn(2, "y", col1))); err != nil {
-		t.Fatalf("Write generation 2: %v", err)
-	}
+	writeGenerations(t, pool, registry, []Entry{onColumn(1, "x", col1)}, []Entry{retiredOn(1, "x", col1), onColumn(2, "y", col1)})
 	before := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{onColumn(1, "x", col1)}}
 	after := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{onColumn(2, "y", col1)}}
-	for name, d := range map[string]Declaration{"before the removal": before, "after the removal": after} {
+	for name, d := range map[string]Declaration{"from before the removal": before, "from after the removal": after} {
 		if problems := Contained(d, Generation{Number: 2, Entries: []Entry{retiredOn(1, "x", col1), onColumn(2, "y", col1)}}); len(problems) != 0 {
-			t.Fatalf("the declaration from %s is contained in the generation, got %v", name, problems)
+			t.Fatalf("the declaration %s is contained in the generation, got %v", name, problems)
 		}
-		_, err := Gate(ctx, pool, registry, []Declaration{d})
-		if !errors.Is(err, ErrColumnConflict) || errors.Is(err, ErrNotActive) {
-			t.Fatalf("Gate for the declaration from %s = %v, want ErrColumnConflict alone", name, err)
-		}
-		for _, want := range []string{"schema orders (id 9)", "active generation 2 records main column integer_01",
-			"x (id 1, retired) and y (id 2)", "run apply-schema"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Fatalf("Gate error lacks %q:\n%v", want, err)
-			}
-		}
+		requireGateRefusesSharing(t, pool, registry, name, d, "active generation 2 records y (id 2) as active",
+			"main column integer_01 for x (id 1, recorded on it since generation 1) and y (id 2, recorded on it since generation 2)")
 	}
 	if n, _, err := ReadPointer(ctx, pool, registry, 9); err != nil || n != 2 {
 		t.Fatalf("the gate only reads: generation 2 must stay active, got %d (%v)", n, err)
 	}
-
-	// A declaration that is also not the active generation reports both.
 	stale := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{onColumn(2, "y", col2)}}
 	if _, err := Gate(ctx, pool, registry, []Declaration{stale}); !errors.Is(err, ErrColumnConflict) || !errors.Is(err, ErrNotActive) {
 		t.Fatalf("Gate = %v, want both ErrColumnConflict and ErrNotActive", err)
 	}
 
-	// Once the conflict is repaired, the gate admits again.
-	if err := writeCommitted(t, pool, registry, record(2, "h3", retiredEAV(1, "x"), onColumn(2, "y", col2))); err != nil {
+	// The repair retires both.
+	if err := writeCommitted(t, pool, registry, record(2, "h3", retiredOn(1, "x", col1), retiredOn(2, "y", col1))); err != nil {
 		t.Fatalf("Write generation 3: %v", err)
 	}
-	if loaded, err := Gate(ctx, pool, registry, []Declaration{stale}); err != nil || loaded[9] != 3 {
+	repaired := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{retiredOn(2, "y", col1)}}
+	if loaded, err := Gate(ctx, pool, registry, []Declaration{repaired}); err != nil || loaded[9] != 3 {
 		t.Fatalf("Gate after the repair = %v (%v), want schema 9 on generation 3", loaded, err)
 	}
-	// Neither declaration that wrote the column starts again.
-	for name, d := range map[string]Declaration{"before the removal": before, "after the removal": after} {
-		if _, err := Gate(ctx, pool, registry, []Declaration{d}); !errors.Is(err, ErrNotActive) || errors.Is(err, ErrColumnConflict) {
-			t.Fatalf("Gate for the declaration from %s after the repair = %v, want ErrNotActive alone", name, err)
-		}
+	requireGateRefusesSharing(t, pool, registry, "from before the removal, after the repair", before, "the declaration holds x (id 1) as active")
+	requireGateRefusesSharing(t, pool, registry, "from after the removal, after the repair", after, "the declaration holds y (id 2) as active")
+}
+
+// TestGateRefusesTheSoleHolderOfAColumnAnotherHeld: x left integer_01 and
+// y took it in the same apply of an earlier release. The active generation
+// records the column for y alone, but y reads what x left there, and a
+// process still declaring x across that apply flushed y's values as x's. So
+// neither starts, whatever is declared, until both are retired.
+func TestGateRefusesTheSoleHolderOfAColumnAnotherHeld(t *testing.T) {
+	pool, registry := ledgerFixture(t)
+	ctx := context.Background()
+	writeGenerations(t, pool, registry,
+		[]Entry{onColumn(1, "x", col1), eav(3, "note", forma.ValueTypeText)},
+		[]Entry{onColumn(1, "x", col2), onColumn(2, "y", col1), eav(3, "note", forma.ValueTypeText)})
+	current := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{onColumn(1, "x", col2), onColumn(2, "y", col1), eav(3, "note", forma.ValueTypeText)}}
+	older := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{eav(3, "note", forma.ValueTypeText)}}
+	for name, d := range map[string]Declaration{"the generation records": current, "that lacks both": older} {
+		requireGateRefusesSharing(t, pool, registry, name, d, "active generation 2 records x (id 1) as active",
+			"active generation 2 records y (id 2) as active",
+			"main column integer_01 for x (id 1, recorded on it since generation 1) and y (id 2, recorded on it since generation 2)")
 	}
+
+	if err := writeCommitted(t, pool, registry, record(2, "h3", retiredOn(1, "x", col2), retiredOn(2, "y", col1), eav(3, "note", forma.ValueTypeText))); err != nil {
+		t.Fatalf("Write generation 3: %v", err)
+	}
+	if loaded, err := Gate(ctx, pool, registry, []Declaration{older}); err != nil || loaded[9] != 3 {
+		t.Fatalf("Gate after the repair = %v (%v), want schema 9 on generation 3", loaded, err)
+	}
+	requireGateRefusesSharing(t, pool, registry, "from before the repair", current, "the declaration holds x (id 1) as active", "the declaration holds y (id 2) as active")
 }

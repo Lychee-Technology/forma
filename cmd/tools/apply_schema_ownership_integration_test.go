@@ -22,6 +22,10 @@ func retiredAttr(name string, id int, valueType, column string) string {
 	return fmt.Sprintf(`"%s":{"attributeID":%d,"valueType":"%s"%s,"retired":true}`, name, id, valueType, binding)
 }
 
+func eavAttr(name string, id int, valueType string) string {
+	return fmt.Sprintf(`"%s":{"attributeID":%d,"valueType":"%s"}`, name, id, valueType)
+}
+
 func (lt *ledgerTarget) declare(t *testing.T, entries ...string) {
 	t.Helper()
 	writeLedgerSchema(t, lt.opts.schemaDir, "orders", attrsFile(entries...))
@@ -132,119 +136,169 @@ func (lt *ledgerTarget) requireMainRow(t *testing.T, row uuid.UUID, first, secon
 	}
 }
 
-// recordConflict records generation 2 as a release from before the check
-// did for the issue's example: x carried forward as retired on integer_01,
-// and y on the same column. The attributes file is left as that apply saw
-// it, with x's entry hand-deleted.
-func (lt *ledgerTarget) recordConflict(t *testing.T) {
+// recordAsEarlierRelease records the attributes file it writes as generation
+// 2, as a release from before the check did, with extra entries carried
+// beside the file's. The file is left as that apply saw it.
+func (lt *ledgerTarget) recordAsEarlierRelease(t *testing.T, carried []schemaledger.Entry, entries ...string) {
 	t.Helper()
 	ctx := context.Background()
-	lt.declare(t, boundAttr("y", 2, "integer", "integer_01"))
+	lt.declare(t, entries...)
 	decl, _, err := schemameta.ReadDeclaration(lt.opts.schemaDir, "orders", 100)
 	if err != nil {
 		t.Fatalf("read the declaration: %v", err)
 	}
-	x := lt.active(t, 100).Entries[0]
-	x.Retired = true
 	tx, err := lt.pool.Begin(ctx)
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rec := schemaledger.Record{SchemaID: 100, From: 1, Hash: decl.Hash, Entries: append([]schemaledger.Entry{x}, decl.Entries...), RecordedBy: "apply-schema"}
+	rec := schemaledger.Record{SchemaID: 100, From: 1, Hash: decl.Hash, Entries: append(carried, decl.Entries...), RecordedBy: "apply-schema"}
 	if err := schemaledger.Write(ctx, tx, lt.opts.schemaTable, rec); err != nil {
-		t.Fatalf("record the conflicting generation: %v", err)
+		t.Fatalf("record generation 2 as an earlier release did: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 }
 
-// TestApplySchemaRepairsARecordedColumnConflict takes a conflict an earlier
-// release recorded through refusal at apply and at load, the repairs that
-// are refused, the one that is recorded, and what the stored rows hold
-// afterwards: one value x wrote before the conflict and one y wrote during
-// it, both in integer_01.
-func TestApplySchemaRepairsARecordedColumnConflict(t *testing.T) {
-	lt := newLedgerTarget(t, map[string]string{"orders": attrsFile(boundAttr("x", 1, "integer", "integer_01"))})
-	xRow := lt.seedMain(t, 100, map[string]any{"integer_01": 7})
-	lt.recordConflict(t)
-	yRow := lt.seedMain(t, 100, map[string]any{"integer_01": 42})
-	x, y := boundAttr("x", 1, "integer", "integer_01"), boundAttr("y", 2, "integer", "integer_01")
-	xOff, yMoved := retiredAttr("x", 1, "integer", ""), boundAttr("y", 2, "integer", "integer_02")
+// recordConflict records the issue's example as an earlier release did: x
+// carried forward as retired on integer_01 after its entry was hand-deleted,
+// and y on the same column.
+func (lt *ledgerTarget) recordConflict(t *testing.T) {
+	t.Helper()
+	x := lt.active(t, 100).Entries[0]
+	x.Retired = true
+	lt.recordAsEarlierRelease(t, []schemaledger.Entry{x}, boundAttr("y", 2, "integer", "integer_01"))
+}
 
-	// The files the conflicting generation was recorded from are refused,
-	// and no process starts on it: neither the one that still declares x
-	// nor the one that declares y.
-	lt.requireRefused(t, 2, "generation 2 is the declaration, and it holds a main-column conflict", "attribute x (id 1)", "attribute y (id 2)",
-		"active generation 2 records main column integer_01 for more than one attribute", "no attribute keeps or takes the column",
-		"The attributes file has no entry for x: restore it there as retired, with id 1 and type integer, without this column_binding")
-	for name, entry := range map[string]string{"x": x, "y": y} {
-		err := lt.startOn(t, entry)
-		if !errors.Is(err, schemaledger.ErrColumnConflict) || !strings.Contains(err.Error(), "x (id 1, retired) and y (id 2)") {
-			t.Fatalf("a process declaring %s must not start on the conflicting generation, got %v", name, err)
+func (lt *ledgerTarget) requireStartRefused(t *testing.T, name string, wants []string, entries ...string) {
+	t.Helper()
+	err := lt.startOn(t, entries...)
+	if !errors.Is(err, schemaledger.ErrColumnConflict) {
+		t.Fatalf("a process declaring %s must not start, got %v", name, err)
+	}
+	for _, want := range wants {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("the refusal of a process declaring %s lacks %q:\n%v", name, want, err)
 		}
 	}
+}
 
-	// No entry stays on the column, whichever it is, and no third
-	// attribute takes it.
-	lt.declare(t, yMoved)
-	lt.requireRefused(t, 2, "attribute x (id 1)", "no attribute keeps or takes the column")
-	lt.declare(t, x, yMoved)
-	lt.requireRefused(t, 2, "attribute x (id 1)", "no attribute keeps or takes the column")
-	lt.declare(t, xOff, y)
-	lt.requireRefused(t, 2, "attribute y (id 2)", "no attribute keeps or takes the column")
-	lt.declare(t, xOff, yMoved, boundAttr("w", 3, "integer", "integer_01"))
-	lt.requireRefused(t, 2, "attribute w (id 3)", "no attribute keeps or takes the column")
-
-	// The repair: x's entry is restored as retired without the column and
-	// y is bound elsewhere.
-	lt.declare(t, xOff, yMoved)
-	if out, err := lt.apply(t, true); err != nil || !strings.Contains(out, "repairs main column integer_01") || !strings.Contains(out, "Dry run") {
-		t.Fatalf("a dry run must report the repair and record nothing: %v\n%s", err, out)
-	}
-	out := lt.requireRecorded(t, 3)
-	for _, want := range []string{"WARNING:", "repairs main column integer_01", "x (id 1) is now EAV-only", "y (id 2) is now bound to integer_02",
-		"No stored value is moved or deleted", "no attribute reads the column again or can be bound to it"} {
+func (lt *ledgerTarget) requireRepairWarning(t *testing.T, generation int64, out string, wants ...string) {
+	t.Helper()
+	for _, want := range append([]string{"WARNING:", "repairs main column integer_01", "all of them are now retired", "No stored value is moved or deleted"}, wants...) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the repair's report lacks %q:\n%s", want, out)
 		}
 	}
 	var warnings string
-	query := fmt.Sprintf("SELECT warnings FROM %s WHERE schema_id = 100 AND generation = 3", schemaledger.TablesFor(lt.opts.schemaTable).Generation)
-	if err := lt.pool.QueryRow(context.Background(), query).Scan(&warnings); err != nil || !strings.Contains(warnings, "repairs main column integer_01") {
-		t.Fatalf("generation 3 must store the repair's warning, got %q (%v)", warnings, err)
+	query := fmt.Sprintf("SELECT warnings FROM %s WHERE schema_id = 100 AND generation = $1", schemaledger.TablesFor(lt.opts.schemaTable).Generation)
+	if err := lt.pool.QueryRow(context.Background(), query, generation).Scan(&warnings); err != nil || !strings.Contains(warnings, "repairs main column integer_01") {
+		t.Fatalf("generation %d must store the repair's warning, got %q (%v)", generation, warnings, err)
 	}
+}
+
+const sharedInteger01 = "the ledger has recorded main column integer_01 for x (id 1, recorded on it since generation 1) and y (id 2, recorded on it since generation 2)"
+
+// TestApplySchemaRetiresTheSharersOfARecordedConflict takes a conflict an
+// earlier release recorded through refusal at apply and at load, the repairs
+// that are refused, the one that is recorded, and what the stored rows hold
+// afterwards: one value x wrote before the conflict and one y wrote during
+// it, both in integer_01.
+func TestApplySchemaRetiresTheSharersOfARecordedConflict(t *testing.T) {
+	lt := newLedgerTarget(t, map[string]string{"orders": attrsFile(boundAttr("x", 1, "integer", "integer_01"))})
+	xRow := lt.seedMain(t, 100, map[string]any{"integer_01": 7})
+	lt.recordConflict(t)
+	yRow := lt.seedMain(t, 100, map[string]any{"integer_01": 42})
+	x, y := boundAttr("x", 1, "integer", "integer_01"), boundAttr("y", 2, "integer", "integer_01")
+	yRetired := retiredAttr("y", 2, "integer", "integer_01")
+
+	// The files the conflicting generation was recorded from are refused,
+	// and no process starts on it: neither the one that still declares x
+	// nor the one that declares y.
+	lt.requireRefused(t, 2, "generation 2 is the declaration, and it holds an attribute that shares a main column",
+		"attribute y (id 2)", sharedInteger01, "never active again", "declare y retired, with id 2 and type integer")
+	for name, entry := range map[string]string{"x": x, "y": y} {
+		lt.requireStartRefused(t, name, []string{"active generation 2 records y (id 2) as active", sharedInteger01, "only runs retired"}, entry)
+	}
+
+	// Moving y keeps its parquet copies, which may hold x's values, readable
+	// under its name; a re-added x reads y's; and nothing may take the
+	// column or a sharer's name.
+	for _, tc := range []struct {
+		entries []string
+		want    string
+	}{
+		{[]string{boundAttr("y", 2, "integer", "integer_02")}, "attribute y (id 2)"},
+		{[]string{eavAttr("y", 2, "integer")}, "attribute y (id 2)"},
+		{[]string{boundAttr("x", 1, "integer", "integer_02"), yRetired}, "attribute x (id 1)"},
+		{[]string{retiredAttr("y", 2, "integer", ""), boundAttr("w", 3, "integer", "integer_01")}, "attribute w (id 3)"},
+		{[]string{yRetired, eavAttr("x", 3, "integer")}, "objects flushed under x may hold values another attribute wrote"},
+	} {
+		lt.declare(t, tc.entries...)
+		lt.requireRefused(t, 2, tc.want, "main column integer_01")
+	}
+
+	// The repair: y is retired, and x, which the file no longer holds, is
+	// carried as retired.
+	lt.declare(t, yRetired)
+	if out, err := lt.apply(t, true); err != nil || !strings.Contains(out, "repairs main column integer_01") || !strings.Contains(out, "Dry run") {
+		t.Fatalf("a dry run must report the repair and record nothing: %v\n%s", err, out)
+	}
+	lt.requireRepairWarning(t, 3, lt.requireRecorded(t, 3), "x (id 1) and y (id 2) under its own declaration until it is restarted")
 	gen := lt.active(t, 100)
-	if len(gen.Entries) != 2 || !gen.Entries[0].Retired || gen.Entries[0].Column != "" || gen.Entries[1].Column != "integer_02" {
-		t.Fatalf("active = %+v, want x retired off the column and y on integer_02", gen.Entries)
+	if len(gen.Entries) != 2 || !gen.Entries[0].Retired || !gen.Entries[1].Retired {
+		t.Fatalf("active = %+v, want x and y retired", gen.Entries)
 	}
-	// The repair changed the ledger only: each stored value is where it was.
 	lt.requireMainRow(t, xRow, 7, nil)
 	lt.requireMainRow(t, yRow, 42, nil)
 
-	// The repaired declaration starts. No process that reads integer_01
-	// does: not the one from before the removal, which would read the value
-	// y wrote as x's, and not the one that still binds y there.
-	if err := lt.startOn(t, xOff, yMoved); err != nil {
+	// The repaired declaration starts; neither earlier one does, though the
+	// gate otherwise admits a process whose retired flag differs.
+	if err := lt.startOn(t, yRetired); err != nil {
 		t.Fatalf("the repaired declaration must start: %v", err)
 	}
 	for name, entry := range map[string]string{"x": x, "y": y} {
-		if err := lt.startOn(t, entry); !errors.Is(err, schemaledger.ErrNotActive) || errors.Is(err, schemaledger.ErrColumnConflict) {
-			t.Fatalf("a process that binds %s to integer_01 must be refused as not active, got %v", name, err)
-		}
+		lt.requireStartRefused(t, name, []string{"the declaration holds " + name, "as active", sharedInteger01}, entry)
 	}
-	// Nor does a later apply bind anything to it: x re-added there would
-	// read y's 42, y returning would read x's 7.
-	lt.declare(t, x, yMoved)
-	lt.requireRefused(t, 3, "attribute x (id 1)", "main column integer_01 holds the stored values", "y (id 2, recorded on it since generation 2)")
-	lt.declare(t, xOff, y)
-	lt.requireRefused(t, 3, "attribute y (id 2)", "main column integer_01 holds the stored values", "x (id 1, retired, recorded on it since generation 1)")
 
-	lt.declare(t, xOff, yMoved)
-	if out, err := lt.apply(t, false); err != nil || !strings.Contains(out, "nothing to apply") {
-		t.Fatalf("a second apply of the repaired files = %v\n%s", err, out)
+	// Nor does a later apply bring either back, or let another attribute
+	// take the column; a new attribute elsewhere is recorded.
+	for _, entries := range [][]string{{x}, {boundAttr("y", 2, "integer", "integer_02")}, {retiredAttr("y", 2, "integer", ""), boundAttr("w", 3, "integer", "integer_01")}} {
+		lt.declare(t, entries...)
+		lt.requireRefused(t, 3, "main column integer_01")
 	}
+	lt.declare(t, yRetired, boundAttr("w", 3, "integer", "integer_02"))
+	lt.requireRecorded(t, 4)
 	lt.requireMainRow(t, xRow, 7, nil)
 	lt.requireMainRow(t, yRow, 42, nil)
+}
+
+// TestApplySchemaRetiresBothSidesOfACompletedHandover: an earlier release
+// moved x off integer_01 and bound y to it in one apply. The active
+// generation records the column for y alone, yet y reads the 7 x left in
+// it, and a process still declaring x across that apply flushed y's values
+// as x's. Both are refused at apply and at load until both are retired.
+func TestApplySchemaRetiresBothSidesOfACompletedHandover(t *testing.T) {
+	lt := newLedgerTarget(t, map[string]string{"orders": attrsFile(boundAttr("x", 1, "integer", "integer_01"))})
+	row := lt.seedMain(t, 100, map[string]any{"integer_01": 7})
+	xMoved, y := boundAttr("x", 1, "integer", "integer_02"), boundAttr("y", 2, "integer", "integer_01")
+	lt.recordAsEarlierRelease(t, nil, xMoved, y)
+	both := []string{"active generation 2 records x (id 1) as active", "active generation 2 records y (id 2) as active", sharedInteger01}
+
+	lt.requireRefused(t, 2, "attribute x (id 1)", "attribute y (id 2)", sharedInteger01, "never active again")
+	lt.requireStartRefused(t, "the recorded files", both, xMoved, y)
+	lt.requireStartRefused(t, "neither", both, eavAttr("note", 3, "text"))
+
+	xRetired, yRetired := retiredAttr("x", 1, "integer", "integer_02"), retiredAttr("y", 2, "integer", "integer_01")
+	lt.declare(t, xMoved, yRetired)
+	lt.requireRefused(t, 2, "attribute x (id 1)", sharedInteger01)
+
+	lt.declare(t, xRetired, yRetired)
+	lt.requireRepairWarning(t, 3, lt.requireRecorded(t, 3))
+	if err := lt.startOn(t, xRetired, yRetired); err != nil {
+		t.Fatalf("the repaired declaration must start: %v", err)
+	}
+	lt.requireStartRefused(t, "the files of the handover", []string{"the declaration holds x (id 1) as active", "the declaration holds y (id 2) as active"}, xMoved, y)
+	lt.requireMainRow(t, row, 7, nil)
 }

@@ -75,7 +75,8 @@ func runApplySchema(ctx context.Context, args []string) error {
 		fmt.Println("and records it as the next generation when every change is allowed. A refused change")
 		fmt.Println("records nothing for any schema. Run it before rolling the data plane onto the new files.")
 		fmt.Println("A main column is never handed from one attribute to another: binding an attribute to a")
-		fmt.Println("column the ledger has recorded for a different one is refused, a removed entry included.")
+		fmt.Println("column the ledger has recorded for a different one is refused, a removed entry included, and an")
+		fmt.Println("attribute an earlier release recorded on a column another attribute held may only be retired.")
 		fmt.Println("")
 		fmt.Println("Options:")
 		flags.PrintDefaults()
@@ -220,7 +221,7 @@ func selectRegisteredSchemas(ctx context.Context, q schemaledger.Querier, opts l
 func printApplyPlans(out io.Writer, plans []schemaledger.Plan) {
 	for _, plan := range plans {
 		if plan.Unchanged() && len(plan.Columns) > 0 {
-			fmt.Fprintf(out, "Schema %s (id %d): generation %d is the declaration, and it holds a main-column conflict\n", plan.SchemaName, plan.SchemaID, plan.From)
+			fmt.Fprintf(out, "Schema %s (id %d): generation %d is the declaration, and it holds an attribute that shares a main column\n", plan.SchemaName, plan.SchemaID, plan.From)
 			continue
 		}
 		if plan.Unchanged() {

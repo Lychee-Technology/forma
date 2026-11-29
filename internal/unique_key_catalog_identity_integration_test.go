@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/schemameta"
 	"github.com/lychee-technology/forma/internal/transform"
@@ -29,14 +27,6 @@ import (
 // repository of its own.
 func ukEnvWithAttributes(t *testing.T, env *txEnv, edit func(attrs map[string]map[string]any)) *txEnv {
 	t.Helper()
-	return ukEnvOnDeclaration(t, env, edit, applySchemaLedger)
-}
-
-// ukEnvOnDeclaration is ukEnvWithAttributes with the step that records the
-// edited declaration in the generation ledger chosen by the caller.
-func ukEnvOnDeclaration(t *testing.T, env *txEnv, edit func(attrs map[string]map[string]any),
-	record func(*testing.T, context.Context, *pgxpool.Pool, string, string)) *txEnv {
-	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.CopyFS(dir, os.DirFS(ukSchemaDir)))
 	path := filepath.Join(dir, ukAccount+"_attributes.json")
@@ -48,7 +38,7 @@ func ukEnvOnDeclaration(t *testing.T, env *txEnv, edit func(attrs map[string]map
 	raw, err = json.Marshal(attrs)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, raw, 0o600))
-	record(t, env.ctx, env.postgresPool, env.schemaTable, dir)
+	applySchemaLedger(t, env.ctx, env.postgresPool, env.schemaTable, dir)
 
 	registry, err := schemameta.NewFileSchemaRegistry(env.postgresPool, env.schemaTable, dir)
 	require.NoError(t, err)
@@ -156,27 +146,24 @@ func TestUniqueKeySharedRepositoryConstructionDuringWrites(t *testing.T) {
 
 // A key built while its attributes were stored elsewhere is not built for
 // the storage the write path now reads. Here the attributes file moves tenant
-// from text_01 to text_02 and binds handle, an EAV attribute, to text_01,
-// with no data migration: a row written before reads tenant absent and handle
-// "acme" (text_01 still holds its old tenant). The key's declaration is
-// unchanged, so the old startup check passed, and a create of handle "acme" took
-// a value the row holds as read, committing a duplicate. The check now
-// refuses until a build re-derives the entries from the rows as stored.
-//
-// apply-schema no longer records that declaration: handing text_01 from
-// tenant to handle is refused (#741). A deployment that recorded it before
-// still starts on it, since the generation holds no column for two
-// attributes, so the declaration is recorded here as that release did.
+// from text_01 to text_02 and binds handle, an EAV attribute, to text_03,
+// with no data migration: a row written before reads tenant absent, so the
+// tenant_email entry built from text_01 no longer matches the row as read.
+// The key's declaration is unchanged, so the old startup check passed. The
+// check now refuses until a build re-derives the entries from the rows as
+// stored. (Binding handle to text_01, which tenant held, would make the row
+// read tenant's "acme" as its handle; apply-schema refuses that handover, and
+// the gate refuses a generation an earlier release recorded with it, #741.)
 func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 	env := setupUniqueKeyEnv(t)
 	_, _, err := env.ukCatalog(t).BuildUniqueKeysOfEmptySchemas(env.ctx, env.postgresPool, env.tables)
 	require.NoError(t, err)
 	env.mustCreateAccount(t, "acme", "x@y", "")
 
-	moved := ukEnvOnDeclaration(t, env, func(attrs map[string]map[string]any) {
+	moved := ukEnvWithAttributes(t, env, func(attrs map[string]map[string]any) {
 		bindTenantToText02(attrs)
-		attrs["handle"]["column_binding"] = map[string]any{"col_name": "text_01"}
-	}, forceSchemaLedger)
+		attrs["handle"]["column_binding"] = map[string]any{"col_name": "text_03"}
+	})
 	catalog := moved.ukCatalog(t)
 	err = catalog.CheckUniqueKeysBuilt(env.ctx, env.postgresPool, env.tables.EntityMain)
 	require.Error(t, err, "keys built while tenant was in text_01 and handle in EAV must not pass as built")
@@ -196,6 +183,8 @@ func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 	require.NoError(t, catalog.CheckUniqueKeysBuilt(env.ctx, env.postgresPool, env.tables.EntityMain))
 	moved.assertKeyTableMatchesRows(t)
 
+	_, err = moved.manager.Create(env.ctx, ukCreateOp(ukAccount, uuid.Nil, ukAccountData("", "", "acme")))
+	require.NoError(t, err, "no live row holds a handle as stored now")
 	_, err = moved.manager.Create(env.ctx, ukCreateOp(ukAccount, uuid.Nil, ukAccountData("", "", "acme")))
 	requireKeyConflict(t, err, ukAccount, "handle", "acme")
 	_, err = moved.manager.Create(env.ctx, ukCreateOp(ukAccount, uuid.Nil, ukAccountData("acme", "x@y", "")))

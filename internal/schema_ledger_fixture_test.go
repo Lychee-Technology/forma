@@ -32,12 +32,3 @@ func applySchemaLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool, re
 	t.Helper()
 	require.NoError(t, ledgertest.Apply(ctx, pool, registry, dir))
 }
-
-// forceSchemaLedger records the declaration in dir as the next generation
-// without apply-schema's rules, as a release from before one of them
-// recorded it. The gate still admits such a generation when it holds no
-// main-column conflict.
-func forceSchemaLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool, registry, dir string) {
-	t.Helper()
-	require.NoError(t, ledgertest.Force(ctx, pool, registry, dir))
-}

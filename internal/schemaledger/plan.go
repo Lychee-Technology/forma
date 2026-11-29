@@ -20,12 +20,13 @@ type Plan struct {
 	// Changes lists every attribute whose entry differs from the active
 	// generation, additions and removals included, ordered by id.
 	Changes []Change
-	// Columns lists every main-column binding the ownership rule refuses in
-	// the generation the plan would record, or, for an unchanged
-	// declaration, in the active generation itself (#741).
+	// Columns lists every entry the ownership rule refuses in the generation
+	// the plan would record, or, for an unchanged declaration, in the active
+	// generation itself (#741).
 	Columns []ColumnRefusal
-	// Repairs lists each main column the active generation records for more
-	// than one entry and the plan binds to none.
+	// Repairs lists each shared main column (ownership.go) whose holders the
+	// active generation records as active, one at least, and the plan
+	// records all as retired.
 	Repairs []ColumnRepair
 }
 
@@ -33,8 +34,8 @@ type Plan struct {
 // files: there is nothing to record.
 func (p Plan) Unchanged() bool { return len(p.Changes) == 0 && p.Hash == "" }
 
-// Refusals answers every refused change and every refused main-column
-// binding, one line each.
+// Refusals answers every refused change and every entry the ownership rule
+// refuses, one line each.
 func (p Plan) Refusals() []string {
 	out := p.reasons(Refused)
 	for _, c := range p.Columns {
@@ -71,11 +72,11 @@ func (p Plan) reasons(v Verdict) []string {
 // the declaration holds is an addition, and one only the active generation
 // holds is carried into the new generation as retired.
 //
-// The main columns of the whole generation the plan would record, carried
-// entries included, are then judged by the ownership rule (ownership.go)
-// against held, every binding the schema's ledger has recorded. An unchanged
-// declaration is judged too, so a conflict the active generation already
-// records is refused rather than reported as nothing to apply.
+// The whole generation the plan would record, carried entries included, is
+// then judged by the ownership rule (ownership.go) against held, every
+// binding the schema's ledger has recorded. An unchanged declaration is
+// judged too, so an attribute the ledger shows sharing a main column is
+// refused rather than reported as nothing to apply.
 func PlanApply(active Generation, held Holders, decl Declaration) Plan {
 	plan := Plan{SchemaName: decl.SchemaName, SchemaID: decl.SchemaID, From: active.Number}
 	if decl.Hash == active.Hash {
