@@ -61,7 +61,7 @@ func censusRegistry(t *testing.T) forma.SchemaRegistry {
 	if err != nil {
 		t.Fatalf("load registry: %v", err)
 	}
-	return registry
+	return censusHashedRegistry{SchemaRegistry: registry, hashes: map[int16]string{100: censusOrderHash, 101: censusVisitHash}}
 }
 
 // TestClassifyCensusAttributes pins the depth each scalar's metadata allows
@@ -111,8 +111,10 @@ func TestClassifyCensusAttributes(t *testing.T) {
 	if reason := index.scalars[101][2].reason(); !strings.Contains(reason, "does not resolve contact.name") {
 		t.Errorf("unknown reason must name the unresolved attribute, got %q", reason)
 	}
-	if index.scalarCount != 9 || index.knownCount != 8 || index.listCount != 1 {
-		t.Errorf("counts scalar=%d known=%d list=%d, want 9 8 1", index.scalarCount, index.knownCount, index.listCount)
+	underived, union := index.unresolvedCounts()
+	if index.scalarCount != 9 || len(index.unresolved) != 3 || underived != 1 || union != 2 || index.listCount != 1 {
+		t.Errorf("counts scalar=%d unresolved=%d (underived=%d union=%d) list=%d, want 9 3 (1 2) 1",
+			index.scalarCount, len(index.unresolved), underived, union, index.listCount)
 	}
 	var unresolved []string
 	for _, attr := range index.unresolved {
@@ -120,6 +122,37 @@ func TestClassifyCensusAttributes(t *testing.T) {
 	}
 	if want := "order.groups.members.id,order.variants.code,visit.contact.name"; strings.Join(unresolved, ",") != want {
 		t.Errorf("unresolved attributes = %v, want %s", unresolved, want)
+	}
+}
+
+// TestCensusReportCountsUnionAncestryAsUnresolved: in a schema whose only
+// unresolved ancestry is a union (R2-F2), the summary counts the attribute
+// under the union as unresolved, as the list below it names it, not as one
+// with every depth known.
+func TestCensusReportCountsUnionAncestryAsUnresolved(t *testing.T) {
+	dir := t.TempDir()
+	writeSchemaConsistencyArtifacts(t, dir, "kit",
+		`{"type":"object","properties":{"name":{"type":"string"},"variants":{"type":["object","array"],"items":{"type":"object","properties":{"code":{"type":"string"}}}}}}`,
+		`{"name":{"attributeID":1,"valueType":"text"},"variants.code":{"attributeID":2,"valueType":"text"}}`)
+	registry, err := schemameta.NewFileSchemaRegistryFromDirectory(dir)
+	if err != nil {
+		t.Fatalf("load registry: %v", err)
+	}
+	index, err := classifyCensusAttributes(registry)
+	if err != nil {
+		t.Fatalf("classify: %v", err)
+	}
+	var out strings.Builder
+	printCensusReport(&out, censusOpts(), index, censusResult{})
+	for _, want := range []string{
+		"Schemas: 1 (array ancestry derived for 1)",
+		"Attributes: 2 scalar (1 with every index depth known, 1 unresolved: 0 with underived ancestry, 1 under a union ancestor)",
+		"Attributes whose ancestry the metadata cannot resolve (listed whether or not they hold records): 1",
+		"attribute=variants.code attr_id=2 storage=eav allowed_depth=1 unknown_depths=1",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("report missing %q\n%s", want, out.String())
+		}
 	}
 }
 
@@ -202,6 +235,7 @@ func TestRunScalarShapeCensusReportsAnomaliesAndUnknowns(t *testing.T) {
 	row := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 
 	mock.ExpectBeginTx(censusTxOptions)
+	expectCensusActiveDeclarations(mock)
 	mock.ExpectQuery(`SELECT e\.schema_id, e\.attr_id, \(length\(e\.array_indices\) - length\(replace\(e\.array_indices, ',', ''\)\) \+ 1\) AS depth, COUNT\(\*\) AS record_count FROM "eav_dev" AS e WHERE e\.array_indices <> ''`).
 		WillReturnRows(censusDepthRows().
 			AddRow(int16(100), int16(1), int32(1), int64(3)).  // name: ["a"] stored at "0"
@@ -236,7 +270,7 @@ func TestRunScalarShapeCensusReportsAnomaliesAndUnknowns(t *testing.T) {
 	for _, want := range []string{
 		"Scope: database localhost:5432/forma, EAV table eav_dev, schema registry table schema_registry, schema directory schemas",
 		"Schemas: 2 (array ancestry derived for 1; not derived for 1: visit)",
-		"Attributes: 9 scalar (8 with a known index depth, 1 unknown); 1 list attribute(s) not censused",
+		"Attributes: 9 scalar (6 with every index depth known, 3 unresolved: 1 with underived ancestry, 2 under a union ancestor); 1 list attribute(s) not censused",
 		"Attributes whose ancestry the metadata cannot resolve (listed whether or not they hold records): 3",
 		"- schema=order schema_id=100 attribute=groups.members.id attr_id=9 storage=eav allowed_depth=2 unknown_depths=1-2",
 		"144 examined: 70 at a depth their attribute allows, 7 verified anomalous, 14 unknown, 40 under list attributes, 13 outside the census",
@@ -273,6 +307,7 @@ func TestRunScalarShapeCensusCleanRunExitsZero(t *testing.T) {
 	}
 	defer mock.Close()
 	mock.ExpectBeginTx(censusTxOptions)
+	expectCensusActiveDeclarations(mock)
 	mock.ExpectQuery(`AS depth, COUNT\(\*\) AS record_count FROM "eav_dev"`).
 		WillReturnRows(censusDepthRows().AddRow(int16(100), int16(4), int32(1), int64(5)))
 	mock.ExpectRollback()
@@ -307,6 +342,7 @@ func TestRunScalarShapeCensusFailureIsNotZero(t *testing.T) {
 	}
 	defer mock.Close()
 	mock.ExpectBeginTx(censusTxOptions)
+	expectCensusActiveDeclarations(mock)
 	mock.ExpectQuery(`AS depth`).WillReturnError(errors.New(`relation "eav_dev" does not exist`))
 	mock.ExpectRollback()
 

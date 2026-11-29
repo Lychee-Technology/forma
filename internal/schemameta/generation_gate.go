@@ -16,6 +16,9 @@ import (
 type trackedRegistry struct {
 	*fileSchemaRegistry
 	generations map[int16]int64
+	// hashes is the content hash of each schema's declaration as loaded,
+	// over the bytes the registry parsed (schemaledger.ContentHash).
+	hashes map[int16]string
 }
 
 // gateRegistry admits a loaded registry only when every schema it declares
@@ -26,7 +29,22 @@ func gateRegistry(ctx context.Context, r *fileSchemaRegistry, decls []schemaledg
 	if err != nil {
 		return nil, fmt.Errorf("schema directory %s: %w", r.schemaDir, err)
 	}
-	return &trackedRegistry{fileSchemaRegistry: r, generations: loaded}, nil
+	hashes := make(map[int16]string, len(decls))
+	for _, decl := range decls {
+		hashes[decl.SchemaID] = decl.Hash
+	}
+	return &trackedRegistry{fileSchemaRegistry: r, generations: loaded, hashes: hashes}, nil
+}
+
+// LoadedContentHash answers the content hash of the declaration the
+// registry loaded for schemaID. The gate admits a declaration that lacks
+// attributes the active generation added, and judges no schema document;
+// a reader that must classify against the active declaration itself, such
+// as census-scalar-shapes (#922), compares this hash with the active
+// generation's.
+func (r *trackedRegistry) LoadedContentHash(schemaID int16) (string, bool) {
+	h, ok := r.hashes[schemaID]
+	return h, ok
 }
 
 // LoadedGeneration implements schemaledger.Tracker.

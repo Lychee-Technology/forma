@@ -114,8 +114,22 @@ type censusIndex struct {
 	// unresolved is every scalar attribute with a depth the metadata cannot
 	// place, whether or not any record is stored at it, in schema then
 	// attribute name order.
-	unresolved                         []censusAttr
-	scalarCount, knownCount, listCount int
+	unresolved             []censusAttr
+	scalarCount, listCount int
+}
+
+// unresolvedCounts splits the unresolved attributes: those whose ancestry
+// the registry did not derive, and those with a depth only a union ancestor
+// leaves unknown. The scalars not counted in either have every depth placed.
+func (index censusIndex) unresolvedCounts() (underived, union int) {
+	for _, a := range index.unresolved {
+		if a.allowed < 0 {
+			underived++
+		} else {
+			union++
+		}
+	}
+	return underived, union
 }
 
 // classifyCensusAttributes reads, for every registered schema, the active
@@ -180,9 +194,6 @@ func (index *censusIndex) addSchema(schemaName string, schemaID int16, cache for
 			attr.allowed, attr.unknownReason = -1, reason
 		}
 		index.scalarCount++
-		if attr.allowed >= 0 {
-			index.knownCount++
-		}
 		if attr.unresolved() {
 			index.unresolved = append(index.unresolved, attr)
 		}

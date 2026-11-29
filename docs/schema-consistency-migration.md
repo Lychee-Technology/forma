@@ -1035,8 +1035,18 @@ go run ./cmd/tools census-scalar-shapes -schema-dir schemas \
 ```
 
 It loads the schemas the way the server does (the generation gate included),
-then reads every EAV record with a non-empty `array_indices` in one read-only,
-repeatable-read transaction. A non-empty `array_indices` is not an anomaly by
+then, in one read-only, repeatable-read transaction, checks that the schema
+directory holds each schema's active generation and reads every EAV record
+with a non-empty `array_indices`. The gate alone is not enough for a census:
+it admits a declaration older than the active generation, which lacks the
+attributes `apply-schema` added since, and it does not judge the JSON Schema
+document the census reads ancestry from. So the census compares each loaded
+declaration's content hash (over both files) with the one the ledger records
+for the active generation, and when one differs, or a schema has no
+baseline, it does not run: it exits 1 naming the schema, the active
+generation and every active attribute the directory does not declare, whose
+records it would otherwise have counted as outside the census. Point
+`-schema-dir` at the declarations `apply-schema` recorded last. A non-empty `array_indices` is not an anomaly by
 itself: the writer stores one index per array of objects it crosses, so
 `items.parts.code` under `items[]` and `items[].parts[]` legitimately holds
 `'0,1'`. A record is a **verified anomaly** only when its attribute is a scalar
@@ -1090,9 +1100,14 @@ is a scalar is annotated: such records may be a list the attributes entry
 describes wrongly (an entry written before `#204`) rather than elements an
 update stored.
 
+The summary line splits the scalar attributes into those with every index
+depth known and the unresolved ones the list names, by cause: underived
+ancestry, or a union ancestor.
+
 Exit status: 0 when nothing is reported, 2 when any verified or unknown record
 is, 1 when the census did not run. An environment it cannot reach, a registry
-it cannot load or a table it cannot read exits 1 with
+it cannot load, a schema directory that is not the active declaration or a
+table it cannot read exits 1 with
 `census not performed: ...` naming the target, so it is never reported as
 holding no anomalies. Repairing what the census finds is out of its scope.
 

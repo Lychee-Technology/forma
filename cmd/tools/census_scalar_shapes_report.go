@@ -20,8 +20,9 @@ func printCensusReport(out io.Writer, opts scalarShapeCensusOptions, index censu
 		fmt.Fprintf(out, "; not derived for %d: %s", len(index.underived), strings.Join(index.underived, ", "))
 	}
 	fmt.Fprintln(out, ")")
-	fmt.Fprintf(out, "Attributes: %d scalar (%d with a known index depth, %d unknown); %d list attribute(s) not censused\n",
-		index.scalarCount, index.knownCount, index.scalarCount-index.knownCount, index.listCount)
+	underived, union := index.unresolvedCounts()
+	fmt.Fprintf(out, "Attributes: %d scalar (%d with every index depth known, %d unresolved: %d with underived ancestry, %d under a union ancestor); %d list attribute(s) not censused\n",
+		index.scalarCount, index.scalarCount-len(index.unresolved), len(index.unresolved), underived, union, index.listCount)
 	printUnresolvedAttributes(out, index.unresolved)
 	fmt.Fprintf(out, "EAV records with array indices: %d examined: %d at a depth their attribute allows, %d verified anomalous, %d unknown, %d under list attributes, %d outside the census (unregistered schema, retired or unknown attribute)\n",
 		result.examined, result.allowed, result.anomalies.records, result.unknown.records, result.underLists, result.outside)

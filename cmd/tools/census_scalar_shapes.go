@@ -118,10 +118,11 @@ func runCensusScalarShapesOut(ctx context.Context, args []string, out io.Writer)
 	}), out)
 }
 
-// censusScalarShapes connects, loads the registry the data plane loads and
-// runs the census. Every failure to reach the database or load the metadata
-// is an error naming the target, so an environment the census could not read
-// is never reported as holding no anomalies.
+// censusScalarShapes connects, loads the registry the data plane loads
+// (the generation gate included) and runs the census. Every failure to
+// reach the database or load the metadata is an error naming the target, so
+// an environment the census could not read is never reported as holding no
+// anomalies.
 func censusScalarShapes(ctx context.Context, opts scalarShapeCensusOptions, dbConfig forma.DatabaseConfig, out io.Writer) error {
 	pool, err := buildToolPostgresPool(ctx, dbConfig)
 	if err != nil {
@@ -136,10 +137,12 @@ func censusScalarShapes(ctx context.Context, opts scalarShapeCensusOptions, dbCo
 	return runScalarShapeCensus(ctx, pool, registry, opts, out)
 }
 
-// runScalarShapeCensus classifies the registry's attributes, reads the EAV
-// table in one read-only repeatable-read transaction, so every count and
-// example comes from the same snapshot, and prints the report. It answers a
-// censusFindingsError when it reports any verified or unknown record.
+// runScalarShapeCensus classifies the registry's attributes, then, in one
+// read-only repeatable-read transaction, verifies that every declaration it
+// classified is its schema's active generation and reads the EAV table, so
+// the check, every count and every example come from the same snapshot, and
+// prints the report. It answers a censusFindingsError when it reports any
+// verified or unknown record.
 func runScalarShapeCensus(ctx context.Context, db censusDB, registry forma.SchemaRegistry, opts scalarShapeCensusOptions, out io.Writer) error {
 	index, err := classifyCensusAttributes(registry)
 	if err != nil {
@@ -152,6 +155,9 @@ func runScalarShapeCensus(ctx context.Context, db censusDB, registry forma.Schem
 	// The transaction only reads; rolling it back ends it either way.
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	if err := verifyActiveDeclarations(ctx, tx, registry, opts.schemaTable, index.schemas); err != nil {
+		return fmt.Errorf("census not performed: verify schema directory %s against the active generations on %s: %w", opts.schemaDir, opts.target, err)
+	}
 	reader := censusReader{q: tx, eavTable: opts.eavTable, examples: opts.examples}
 	result, err := reader.read(ctx, index)
 	if err != nil {
