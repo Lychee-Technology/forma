@@ -29,9 +29,10 @@ func expectActiveLedger(t *testing.T, mock pgxmock.PgxPoolIface, dir string, sch
 	}
 	sort.Slice(names, func(i, j int) bool { return schemas[names[i]] < schemas[names[j]] })
 	holders := pgxmock.NewRows([]string{"schema_id", "column_name", "attr_id", "attr_name", "generation"})
-	states := pgxmock.NewRows([]string{"schema_id", "frozen_at", "drain_ms", "writer_floor", "verified_generation", "freeze_seq", "backfilled_seq"})
+	states := pgxmock.NewRows([]string{"schema_id", "frozen_at", "drain_ms", "writer_floor", "verified_generation", "freeze_seq", "backfilled_seq",
+		"backfilled_targets"})
 	for _, name := range names {
-		states.AddRow(schemas[name], int64(0), int64(0), int64(0), int64(1), int64(0), int64(0))
+		states.AddRow(schemas[name], int64(0), int64(0), int64(0), int64(1), int64(0), int64(0), "")
 		for _, e := range fileEntries(t, filepath.Join(dir, name+"_attributes.json")) {
 			itemsType, column, encoding := string(e.ItemsType), string(e.Column), string(e.Encoding)
 			rows.AddRow(schemas[name], int64(1), &e.AttrID, &e.Name, ptr(string(e.ValueType)),
