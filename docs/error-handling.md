@@ -21,7 +21,8 @@ Examples:
 
 - unknown write attribute names in `transform.walkDocument`
 - invalid value conversion in `populateTypedValue`
-- explicit `null` writes to schema-defined fields
+- explicit `null` writes to schema-defined fields. A `null` never clears an
+  attribute; `forma.Unset` does (see "Clearing an attribute" below)
 - a payload that violates the entity's JSON Schema (`internal/schemavalidate`) —
   see "JSON Schema enforcement on write" below
 
@@ -180,10 +181,10 @@ things depending on where the attribute lived:
 
 Every update now refuses each of these with `invalid value for attribute
 '<name>' (attrID=<id>): expected a scalar of type <type>, got <an empty
-object | an array | …>`. Neither `{}` nor `[]` clears a scalar; clearing is
-#684's. The rule reads only the registry's attribute metadata: `ValueType`
-and, for a member of an array of objects, `ArrayAncestors`. It does not
-consult the JSON Schema document. Two points check it:
+object | an array | …>`. Neither `{}` nor `[]` clears a scalar; `forma.Unset`
+does (see "Clearing an attribute" below). The rule reads only the registry's
+attribute metadata: `ValueType` and, for a member of an array of objects,
+`ArrayAncestors`. It does not consult the JSON Schema document. Two points check it:
 
 - **Intake** (`transform.CheckUpdateValues`) refuses a container in the
   update's `Updates` as a conversion refusal. It has the same class, key order
@@ -233,6 +234,39 @@ the rule (#923 owns these cases):
   example `ArrayAncestors = ["items"]`), a container in the array branch is
   refused, while the same container in the object branch, reached across no
   array, is not.
+
+### Clearing an attribute (`forma.Unset`)
+
+An update makes an attribute absent with `forma.Unset(attr)` (#684), never with
+a `null` (refused as above) or an empty container: `{}` or `[]` at a scalar is
+refused, and `[]` at a list stores an empty list. [Unset](conditional-writes.md#unset) gives the full
+contract. Its errors fall into the classes above, with nothing specific to
+`Unset`:
+
+| What the clear meets | Strict | Report-only | No validator |
+| --- | --- | --- | --- |
+| A target it cannot clear, or an overlap with `Updates` or another operator | `400` | `400` | `400` |
+| An AttributeMetadata `required_policy` the resulting entity breaks | `400` | `400` | `400` |
+| A JSON Schema `required` the resulting entity breaks | `400` | accepted, logged and counted (`kind="required"`) | not checked |
+
+The first row is intake (`validateUnsetOp`, and the one-writer rule of
+[Update operators](conditional-writes.md#update-operators)): it sends no SQL
+and leaves a `Tx` usable. The exception is an overlap only the locked row
+shows: it is refused once the row is locked and poisons a `Tx`, like any
+other `ErrInvalidInput` after SQL. The other two judge the merged
+document, which is the stored one: the target and every object its removal
+empties are gone from it. A `required_always` attribute, or a
+`required_if_parent_present` member whose parent the result still holds,
+answers `missing required attribute '<attr>' (attrID=<id>) in EAV records`,
+the message a write that omits it gets. A `required_if_parent_present` member
+whose parent the removal empties and prunes is no violation, since the parent
+is gone too. Report-only mode still accepts a JSON-Schema-only violation, so a
+clear can leave a row that breaks its schema's `required`, as any update can
+in that mode.
+
+Clearing an attribute the row does not hold succeeds and recreates nothing.
+An unknown attribute, an unsupported target and a missing row keep their
+errors. A rejected clear commits nothing.
 
 ### Which errors are which class
 
@@ -918,7 +952,12 @@ across the whole attribute, is applied to those claims in one place,
    the same way.
 2. `mergeMaps` overlays the caller's fragment (objects deep-merge, arrays and
    scalars replace) and `StripComputedFields` removes relation subtrees. Both
-   treat a held value as an opaque scalar.
+   treat a held value as an opaque scalar. Each `ServerTime` value is then
+   written at its attribute, and each `Unset` target is removed with every
+   object its removal empties (`removeDocumentValue`, #938). A column-bound
+   target's column travels on the merged record as cleared
+   (`PersistentRecord.ClearedColumns`), so the write assigns it `NULL`
+   instead of carrying the stored value forward.
 3. `resolveStoredValues` walks the merged document and decodes exactly the
    held values the written row keeps, the claims whose spelling wins, in walk
    order. It removes the held values the write discards without decoding
@@ -937,7 +976,9 @@ A create runs step 4 only.
 - **A stored value the write discards is never decoded.** That covers a value
   the caller's fragment replaces, a stored nested spelling outranked by the
   caller's literal key (`{"contact.total":42}` over a stored `contact.total`),
-  and a stored value beneath a relation root the strip removes. A legacy
+  a stored value beneath a relation root the strip removes, and the value an
+  `Unset` removes, a bound column's unparsed `rfc3339` or `bool_text` image
+  included. A legacy
   `bigint` image the read refuses (#590) is therefore repaired by any update
   that names the attribute, in either spelling and under any required policy,
   and the attributes the update does not name are kept. An update that keeps
