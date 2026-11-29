@@ -63,6 +63,22 @@ func Contained(decl Declaration, active Generation) []string {
 // it lacks may be the other one, and nor can the active generation, since
 // the other one may have left the column in an earlier generation.
 func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]int64, error) {
+	admitted, err := GateGenerations(ctx, q, registry, decls)
+	if err != nil {
+		return nil, err
+	}
+	loaded := make(map[int16]int64, len(admitted))
+	for id, gen := range admitted {
+		loaded[id] = gen.Number
+	}
+	return loaded, nil
+}
+
+// GateGenerations is Gate answering the whole generation each schema was
+// admitted on, so a process can hold another declaration of the schema
+// (a caller-supplied registry's, #742) to the same generation the gate
+// admitted, without reading the ledger again.
+func GateGenerations(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]Generation, error) {
 	active, err := readAllActive(ctx, q, registry)
 	if err != nil {
 		return nil, err
@@ -75,7 +91,7 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 	if err != nil {
 		return nil, err
 	}
-	loaded := make(map[int16]int64, len(decls))
+	loaded := make(map[int16]Generation, len(decls))
 	var refusals, conflicts, unverified []string
 	for _, decl := range sortedDeclarations(decls) {
 		gen, ok := active[decl.SchemaID]
@@ -99,7 +115,7 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 			unverified = append(unverified, unverifiedProblem(label, gen, states[decl.SchemaID]))
 		}
 		if len(shared) == 0 && len(problems) == 0 {
-			loaded[decl.SchemaID] = gen.Number
+			loaded[decl.SchemaID] = gen
 		}
 	}
 	if err := gateError(refusals, conflicts, unverified); err != nil {

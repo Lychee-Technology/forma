@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lychee-technology/forma/internal/federated"
+	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/schemameta"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,7 +40,25 @@ func buildUnitEntityManagerDeps(cache *schemameta.MetadataCache) entityManagerDe
 	deps.newPublicationReader = func(context.Context, publicationReaderSpec) (federated.PublicationReader, error) {
 		return fakeReader{}, nil
 	}
+	deps.admitRegistry = admitServedDeclarations
 	return deps
+}
+
+// admitServedDeclarations is the admission of a unit test, whose mock
+// loader stands in for the generation gate: it records the declarations
+// the registry serves as the generations the gate admitted, then holds the
+// registry to them as the factory does (requireAdmittedRegistry).
+func admitServedDeclarations(registry forma.SchemaRegistry, meta *schemameta.MetadataCache) error {
+	admitted := make(map[int16]schemaledger.Generation)
+	for _, name := range registry.ListSchemas() {
+		id, cache, err := registry.GetSchemaAttributeCacheByName(name)
+		if err != nil {
+			return err
+		}
+		admitted[id] = schemaledger.Generation{SchemaID: id, Number: 1, Entries: schemaledger.EntriesOf(cache)}
+	}
+	meta.RecordAdmitted(admitted)
+	return requireAdmittedRegistry(registry, meta)
 }
 
 // newUnitEntityManagerConfig is the config half of the successful-construction

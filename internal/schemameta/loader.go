@@ -54,6 +54,10 @@ type MetadataCache struct {
 	// the read/write path consults it; RetiredAttributeIDs is its only reader,
 	// and exists for validation tooling alone (#341).
 	retiredAttrIDs map[int16]map[int16]string
+
+	// admitted is the generation the generation gate admitted each schema
+	// on (admitted.go); a cache the gate did not judge holds none.
+	admitted map[int16]schemaledger.Generation
 }
 
 // NewMetadataCache creates a new metadata cache
@@ -299,9 +303,11 @@ func (ml *MetadataLoader) LoadMetadata(ctx context.Context) (*MetadataCache, err
 	if ml.controlPlane {
 		return cache, nil
 	}
-	if _, err := schemaledger.Gate(ctx, ml.pool, ml.schemaTableName, decls); err != nil {
+	admitted, err := schemaledger.GateGenerations(ctx, ml.pool, ml.schemaTableName, decls)
+	if err != nil {
 		return nil, fmt.Errorf("schema directory %s: %w", ml.schemaDirectory, err)
 	}
+	cache.RecordAdmitted(admitted)
 	return cache, nil
 }
 

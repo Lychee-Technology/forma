@@ -39,7 +39,8 @@ func TestRepositoryWritesCheckThePromotionFence(t *testing.T) {
 	existing := commitTestRecord()
 	require.NoError(t, repo.InsertPersistentRecord(ctx, tables, existing), "no promotion is pending: the write passes")
 
-	require.NoError(t, promotionstate.Freeze(ctx, pool, forma.EnginePostgreSQL, registry, 1))
+	seq, err := promotionstate.Freeze(ctx, pool, forma.EnginePostgreSQL, registry, 1)
+	require.NoError(t, err)
 	requireRefused := func(sentinel error) {
 		t.Helper()
 		require.ErrorIs(t, repo.InsertPersistentRecord(ctx, tables, commitTestRecord()), sentinel)
@@ -52,9 +53,15 @@ func TestRepositoryWritesCheckThePromotionFence(t *testing.T) {
 
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	require.NoError(t, promotionstate.Activate(ctx, tx, registry, 1, 2))
+	require.NoError(t, promotionstate.Activate(ctx, tx, registry, 1, 2, seq))
 	require.NoError(t, tx.Commit(ctx))
 	requireRefused(promotionstate.ErrStaleGeneration)
+
+	// A fence that cannot say what generation the process loaded refuses
+	// once a promotion raised the floor (R2-F1): fail closed.
+	blind := NewDBPersistentRecordRepository(pool, concurrencyTestCache(t, 1),
+		WithWriteFence(promotionstate.NewFence(forma.EnginePostgreSQL, registry, func(int16) (int64, bool) { return 0, false })))
+	require.ErrorIs(t, blind.InsertPersistentRecord(ctx, tables, commitTestRecord()), promotionstate.ErrStaleGeneration)
 
 	loaded = 2
 	require.NoError(t, repo.InsertPersistentRecord(ctx, tables, commitTestRecord()), "a process on the activated generation writes")
