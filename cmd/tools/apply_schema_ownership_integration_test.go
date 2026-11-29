@@ -141,6 +141,13 @@ func (lt *ledgerTarget) requireMainRow(t *testing.T, row uuid.UUID, first, secon
 // beside the file's. The file is left as that apply saw it.
 func (lt *ledgerTarget) recordAsEarlierRelease(t *testing.T, carried []schemaledger.Entry, entries ...string) {
 	t.Helper()
+	lt.recordAsEarlierReleaseFrom(t, 1, carried, entries...)
+}
+
+// recordAsEarlierReleaseFrom is recordAsEarlierRelease on top of generation
+// from.
+func (lt *ledgerTarget) recordAsEarlierReleaseFrom(t *testing.T, from int64, carried []schemaledger.Entry, entries ...string) {
+	t.Helper()
 	ctx := context.Background()
 	lt.declare(t, entries...)
 	decl, _, err := schemameta.ReadDeclaration(lt.opts.schemaDir, "orders", 100)
@@ -152,9 +159,9 @@ func (lt *ledgerTarget) recordAsEarlierRelease(t *testing.T, carried []schemaled
 		t.Fatalf("begin: %v", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rec := schemaledger.Record{SchemaID: 100, From: 1, Hash: decl.Hash, Entries: append(carried, decl.Entries...), RecordedBy: "apply-schema"}
+	rec := schemaledger.Record{SchemaID: 100, From: from, Hash: decl.Hash, Entries: append(carried, decl.Entries...), RecordedBy: "apply-schema"}
 	if err := schemaledger.Write(ctx, tx, lt.opts.schemaTable, rec); err != nil {
-		t.Fatalf("record generation 2 as an earlier release did: %v", err)
+		t.Fatalf("record generation %d as an earlier release did: %v", from+1, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit: %v", err)
@@ -301,4 +308,52 @@ func TestApplySchemaRetiresBothSidesOfACompletedHandover(t *testing.T) {
 	}
 	lt.requireStartRefused(t, "the files of the handover", []string{"the declaration holds x (id 1) as active", "the declaration holds y (id 2) as active"}, xMoved, y)
 	lt.requireMainRow(t, row, 7, nil)
+}
+
+// TestApplySchemaRetiresAnAttributeRecordedUnderASharersName: the sharers
+// of a recorded conflict were retired, and an earlier release then recorded
+// X, EAV-only under a new id, whose name folds to x's parquet column. X
+// reads nothing from integer_01, yet its federated reads serve the objects
+// flushed under x. Both the generation's files and a declaration from before
+// X are refused at load, every apply that keeps X active is refused, and
+// retiring X is the repair.
+func TestApplySchemaRetiresAnAttributeRecordedUnderASharersName(t *testing.T) {
+	lt := newLedgerTarget(t, map[string]string{"orders": attrsFile(boundAttr("x", 1, "integer", "integer_01"))})
+	lt.recordConflict(t)
+	yRetired := retiredAttr("y", 2, "integer", "integer_01")
+	lt.declare(t, yRetired)
+	lt.requireRepairWarning(t, 3, lt.requireRecorded(t, 3))
+	x := lt.active(t, 100).Entries[0]
+	reuse := eavAttr("X", 3, "integer")
+	lt.recordAsEarlierReleaseFrom(t, 3, []schemaledger.Entry{x}, yRetired, reuse)
+
+	wants := []string{"active generation 4 records X (id 3) as active under the parquet name of x (id 1)", sharedInteger01, "only runs retired"}
+	lt.requireStartRefused(t, "the recorded files", wants, yRetired, reuse)
+	lt.requireStartRefused(t, "the files from before X", wants, yRetired)
+	lt.requireRefused(t, 4, "generation 4 is the declaration, and it holds an attribute that shares a main column", "attribute X (id 3)",
+		"objects flushed under x may hold values another attribute wrote", "declare X retired, with id 3 and type integer")
+	lt.declare(t, yRetired, reuse, eavAttr("w", 4, "text"))
+	lt.requireRefused(t, 4, "attribute X (id 3)", "declare X retired")
+
+	xRetired := retiredAttr("X", 3, "integer", "")
+	lt.declare(t, yRetired, xRetired)
+	out := lt.requireRecorded(t, 5)
+	for _, want := range []string{"WARNING:", "retires X (id 3), whose parquet name is that of x (id 1)", "No stored value is moved or deleted"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("the repair's report lacks %q:\n%s", want, out)
+		}
+	}
+	var warnings string
+	query := fmt.Sprintf("SELECT warnings FROM %s WHERE schema_id = 100 AND generation = 5", schemaledger.TablesFor(lt.opts.schemaTable).Generation)
+	if err := lt.pool.QueryRow(context.Background(), query).Scan(&warnings); err != nil || !strings.Contains(warnings, "retires X (id 3)") {
+		t.Fatalf("generation 5 must store the repair's warning, got %q (%v)", warnings, err)
+	}
+	if err := lt.startOn(t, yRetired, xRetired); err != nil {
+		t.Fatalf("the repaired declaration must start: %v", err)
+	}
+	lt.requireStartRefused(t, "X active", []string{"the declaration holds X (id 3) as active under the parquet name of x (id 1)"}, yRetired, reuse)
+	// With X's entry in the file the #342 guard refuses another attribute
+	// under its folded name; with it hand-deleted, the ledger does.
+	lt.declare(t, yRetired, eavAttr("x", 4, "text"))
+	lt.requireRefused(t, 5, "attribute x (id 4)", "objects flushed under x")
 }

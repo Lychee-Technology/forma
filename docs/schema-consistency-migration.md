@@ -494,7 +494,8 @@ history before assigning any `attributeID` or main column that no current
 entry claims. The folded parquet column of a hand-deleted entry is in the same
 position whenever it was removed: that collision is checked only against the
 entries the file holds. The one exception is an attribute that shared a main
-column (`#741`): the ledger keeps its name from being taken.
+column (`#741`): the ledger keeps its name from being taken, and the
+data-plane gate refuses an active attribute already recorded under it.
 
 **Rebuilding a lost ledger entry.** Hand-add the entry back to
 `<schema>_attributes.json` under its original name, with its original
@@ -635,19 +636,43 @@ generation alone, and nothing is grandfathered:
   parquet columns: the objects flushed under that name may hold another
   attribute's values.
 
+- An attribute an earlier release already recorded under a sharer's folded
+  name is treated like a sharer. Say that release retired `x` and `y`, `x`'s
+  entry was then hand-deleted, and a new EAV-only attribute `X` (id 3) was
+  recorded. DuckDB resolves `X` to the parquet column `x` was flushed under,
+  so a federated read of `X` serves the values those objects hold, some of
+  them `y`'s. The data plane refuses to start while the active generation
+  records `X` as active, whatever is declared, and on any declaration that
+  holds `X` as active:
+
+  ```text
+  an attribute shares a main column with another attribute:
+    schema orders (id 100): active generation 4 records X (id 3) as active under the parquet name of x (id 1), objects flushed under which may hold values another attribute wrote, and the ledger has recorded main column integer_01 for x (id 1, recorded on it since generation 1) and y (id 2, recorded on it since generation 2); such an attribute may read values another attribute wrote, and only runs retired. Run apply-schema, which names every attribute to retire, apply that repair, and start every process on the repaired declaration
+  ```
+
+  `apply-schema` refuses every declaration that keeps `X` active, the
+  unchanged files included. An attribute id keeps its name, so `X` cannot be
+  renamed, only retired:
+
+  ```text
+  schema orders (id 100) attribute X (id 3): parquet objects store an attribute under its name, and the ledger has recorded main column integer_01 for x (id 1, recorded on it since generation 1) and y (id 2, recorded on it since generation 2); objects flushed under x may hold values another attribute wrote, and X (id 3) would read them as its own; active generation 4 already records X under that name, and an attribute id keeps its name. Repair: declare X retired, with id 3 and type integer, and apply; that moves and deletes no stored value, and no attribute reads X's values or the objects flushed under x afterwards. To keep X's own values, read them with SQL and write them after the repair through the API to a new attribute, under a new id and a name no attribute recorded on a shared column has used
+  ```
+
 So check before upgrading the data plane: the new release's
 `apply-schema -dry-run`, run against the deployment's `SCHEMA_DIR`, reports
 every sharer and records nothing.
 
 **The repair: retire every sharer.** The only declaration `apply-schema`
-accepts for such a schema holds every sharer as retired. A retired
+accepts for such a schema holds every sharer as retired, and every attribute
+recorded under a sharer's folded name. A retired
 attribute is never read, written, flushed or projected (`#342`), so after the
 repair no value of the column is served under any attribute, in any tier:
 
 - no attribute reads the column: the sharers are retired, and the first rule
   keeps every other attribute off it;
 - no attribute reads a parquet copy flushed under a sharer's name: the
-  sharers are never active again, and no other attribute can take their
+  sharers are never active again, an attribute already recorded under one of
+  their names is retired with them, and no other attribute can take those
   names;
 - no attribute reads a sharer's other storage: a sharer that moved, like `x`
   above, is retired with it.
@@ -656,15 +681,17 @@ Moving the sharers to new columns or EAV-only is refused because it is no
 repair: each would keep serving its parquet copies, and `x` above would keep
 serving what a process from before the handover flushed under its name.
 
-1. Run `apply-schema -dry-run`. The refusal names every sharer.
-2. In `<schema>_attributes.json`, mark each sharer `"retired": true`. Keep
+1. Run `apply-schema -dry-run`. The refusal names every sharer, and every
+   attribute recorded under a sharer's name.
+2. In `<schema>_attributes.json`, mark each of them `"retired": true`. Keep
    its `column_binding` or remove it, as the `#342` guard allows: the file
    may hold at most one entry on a column. A sharer whose entry was
    hand-deleted needs nothing: the ledger already carries it as retired.
    Remove every index and unique-key declaration that names a sharer; a
    retired attribute cannot be indexed.
 3. Run `apply-schema -dry-run`, then `apply-schema`. It reports the repair as
-   a warning and stores that warning on the generation it records.
+   a warning, one per shared column and one per attribute retired for a
+   sharer's name, and stores the warnings on the generation it records.
 4. Restart every process on the repaired declaration. The gate refuses any
    declaration that still holds a sharer as active, but it checks a process
    only when it starts.

@@ -17,8 +17,9 @@ var ErrNotActive = errors.New("the declaration is not the active generation")
 
 // ErrColumnConflict reports an attribute that shares a main column (#741):
 // the ledger has recorded the column for it and for a different attribute,
-// at the same time or one after the other. No process starts while the
-// active generation records such an attribute as active, whatever it
+// at the same time or one after the other, or an attribute has the folded
+// parquet name of a different attribute that does. No process starts while
+// the active generation records such an attribute as active, whatever it
 // declares, nor on a declaration that holds one as active, until
 // apply-schema records a generation that retires every one of them.
 var ErrColumnConflict = errors.New("an attribute shares a main column with another attribute")
@@ -54,7 +55,8 @@ func Contained(decl Declaration, active Generation) []string {
 // answers the generation each schema runs on. It refuses, naming every
 // failing schema, when a schema has no baseline, when Contained finds a
 // problem, or when the active generation or the declaration holds as active
-// an attribute that shares a main column (ownership.go). That is judged
+// an attribute that shares a main column, or one under the folded parquet
+// name of a different attribute that does (ownership.go). That is judged
 // against every binding the schema's ledger has recorded, read for every
 // schema in a second query: a declaration cannot show it, since the entry
 // it lacks may be the other one, and nor can the active generation, since

@@ -28,6 +28,10 @@ type Plan struct {
 	// active generation records as active, one at least, and the plan
 	// records all as retired.
 	Repairs []ColumnRepair
+	// Renamed lists each attribute the active generation records as active
+	// under the folded parquet name of a different attribute that shares a
+	// main column, and the plan records as retired.
+	Renamed []NameRepair
 }
 
 // Unchanged reports a declaration identical to the active generation's
@@ -46,10 +50,13 @@ func (p Plan) Refusals() []string {
 }
 
 // Warnings answers every allowed change that comes with a warning, and what
-// each column repair leaves in place.
+// each column repair and each retirement for a sharer's name leaves in place.
 func (p Plan) Warnings() []string {
 	out := p.reasons(AllowedWithWarning)
 	for _, r := range p.Repairs {
+		out = append(out, fmt.Sprintf("schema %s (id %d): %s", p.SchemaName, p.SchemaID, r.warning(p.From)))
+	}
+	for _, r := range p.Renamed {
 		out = append(out, fmt.Sprintf("schema %s (id %d): %s", p.SchemaName, p.SchemaID, r.warning(p.From)))
 	}
 	return out
@@ -80,7 +87,7 @@ func (p Plan) reasons(v Verdict) []string {
 func PlanApply(active Generation, held Holders, decl Declaration) Plan {
 	plan := Plan{SchemaName: decl.SchemaName, SchemaID: decl.SchemaID, From: active.Number}
 	if decl.Hash == active.Hash {
-		plan.Columns, _ = judgeColumns(active, held, active.Entries, declaredIDs(decl.Entries))
+		plan.Columns, _, _ = judgeColumns(active, held, active.Entries, declaredIDs(decl.Entries))
 		return plan
 	}
 	plan.Hash = decl.Hash
@@ -115,7 +122,7 @@ func PlanApply(active Generation, held Holders, decl Declaration) Plan {
 	}
 	sortEntries(plan.Entries)
 	sortChanges(plan.Changes)
-	plan.Columns, plan.Repairs = judgeColumns(active, held, plan.Entries, declared)
+	plan.Columns, plan.Repairs, plan.Renamed = judgeColumns(active, held, plan.Entries, declared)
 	return plan
 }
 

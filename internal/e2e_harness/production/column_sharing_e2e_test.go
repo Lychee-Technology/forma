@@ -34,11 +34,16 @@ const sharingProps = `{
 // sharingDir declares e2e_simple with name and value, plus entries.
 func sharingDir(t *testing.T, entries ...string) string {
 	t.Helper()
+	return sharingDirWith(t, sharingProps, entries...)
+}
+
+func sharingDirWith(t *testing.T, props string, entries ...string) string {
+	t.Helper()
 	attrs := append([]string{
 		`"name": { "attributeID": 1, "valueType": "text", "column_binding": { "col_name": "text_01" } }`,
 		`"value": { "attributeID": 2, "valueType": "numeric" }`,
 	}, entries...)
-	return writeSimpleSchemaDir(t, sharingProps, "{\n  "+strings.Join(attrs, ",\n  ")+"\n}\n")
+	return writeSimpleSchemaDir(t, props, "{\n  "+strings.Join(attrs, ",\n  ")+"\n}\n")
 }
 
 func integerAttr(name string, id int, column string, retired bool) string {

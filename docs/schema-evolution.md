@@ -462,9 +462,12 @@ schema, attribute, column and remaining count. It counts with the
   one after the other; each of them may have read, and flushed to parquet
   under its own name, the other's values. While such an attribute is active
   in the active generation or in a process's declaration, the process is
-  refused at start, and every apply that keeps one active is refused. The
-  repair retires every one of them for good, and no other attribute may take
-  the column or their names; it moves no stored value. See
+  refused at start, and every apply that keeps one active is refused. So is
+  an attribute an earlier release recorded under such an attribute's name,
+  folded as DuckDB resolves parquet columns, since its federated reads serve
+  the objects flushed under that name. The repair retires every one of them
+  for good, and no other attribute may take the column or their names; it
+  moves no stored value. See
   [Main-column ownership in the generation ledger](./schema-consistency-migration.md#main-column-ownership-in-the-generation-ledger-741).
   The ledger's history starts at a schema's baseline, so a binding from before
   it is not known.

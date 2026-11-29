@@ -25,7 +25,9 @@ import (
 //     is whose, so a sharer may only be retired: a retired attribute is never
 //     read, written, flushed or projected, so none of those values is served
 //     under any attribute, in any tier. No other attribute may take a
-//     sharer's name, since parquet stores an attribute under its name.
+//     sharer's name, folded as DuckDB resolves it, since parquet stores an
+//     attribute under its name; one that a release before #741 recorded
+//     under it may only be retired too.
 //
 // Both are judged from recorded entries alone, never from stored values, and
 // neither is released by removing or editing another attribute's entry: the
@@ -124,6 +126,33 @@ func parquetKey(name string) string {
 	return sqlgen.DuckDBFoldIdentifier(sqlgen.ParquetAttrColumn(name))
 }
 
+// sharedNames answers, per folded parquet name, the first attribute that
+// shares a main column under it.
+func sharedNames(shared map[forma.MainColumn][]Holder) map[string]Holder {
+	names := make(map[string]Holder)
+	for _, column := range sortedColumns(shared) {
+		for _, holder := range shared[column] {
+			if _, ok := names[parquetKey(holder.Name)]; !ok {
+				names[parquetKey(holder.Name)] = holder
+			}
+		}
+	}
+	return names
+}
+
+// takesSharedName answers the attribute that shares a main column and whose
+// folded parquet name e, an active entry of a different attribute, has:
+// a federated read of e would serve the parquet objects flushed under that
+// name, and with them values another attribute wrote. It holds for an entry
+// a release before this check recorded, whose name no apply can change.
+func takesSharedName(names map[string]Holder, e Entry) (Holder, bool) {
+	if e.Retired {
+		return Holder{}, false
+	}
+	holder, ok := names[parquetKey(e.Name)]
+	return holder, ok && holder.AttrID != e.AttrID
+}
+
 func sortedColumns[V any](m map[forma.MainColumn]V) []forma.MainColumn {
 	columns := make([]forma.MainColumn, 0, len(m))
 	for column := range m {
@@ -152,6 +181,17 @@ type ColumnRepair struct {
 	Holders []Holder
 }
 
+// NameRepair is one attribute the active generation records as active
+// under the folded parquet name of a different attribute that shares a main
+// column, and the plan records as retired.
+type NameRepair struct {
+	Entry Entry
+	// Sharer is the attribute whose name Entry has, and Column the shared
+	// column the ledger records it on.
+	Sharer Holder
+	Column forma.MainColumn
+}
+
 // columnJudge holds what judging one plan's main columns needs.
 type columnJudge struct {
 	active   Generation
@@ -168,25 +208,17 @@ type columnJudge struct {
 func newColumnJudge(active Generation, held Holders, proposed []Entry, declared map[int16]bool) columnJudge {
 	all := held.including(active)
 	shared := all.shared()
-	j := columnJudge{
+	return columnJudge{
 		active:   active,
 		held:     all,
 		shared:   shared,
 		sharers:  sharers(shared),
-		names:    make(map[string]Holder),
+		names:    sharedNames(shared),
 		recorded: active.entryByID(),
 		planned:  Generation{Entries: proposed}.entryByID(),
 		proposed: entriesByColumn(proposed),
 		declared: declared,
 	}
-	for _, column := range sortedColumns(shared) {
-		for _, holder := range shared[column] {
-			if _, ok := j.names[parquetKey(holder.Name)]; !ok {
-				j.names[parquetKey(holder.Name)] = holder
-			}
-		}
-	}
-	return j
 }
 
 func entriesByColumn(entries []Entry) map[forma.MainColumn][]Entry {
@@ -205,7 +237,9 @@ func entriesByColumn(entries []Entry) map[forma.MainColumn][]Entry {
 // judgeColumns applies the ownership rule to proposed, the entries a plan
 // would record. declared names the entries the declaration holds; any other
 // was carried forward from active.
-func judgeColumns(active Generation, held Holders, proposed []Entry, declared map[int16]bool) ([]ColumnRefusal, []ColumnRepair) {
+// It answers the refusals, or, when there is none, the repairs the plan
+// makes.
+func judgeColumns(active Generation, held Holders, proposed []Entry, declared map[int16]bool) ([]ColumnRefusal, []ColumnRepair, []NameRepair) {
 	j := newColumnJudge(active, held, proposed, declared)
 	var refusals []ColumnRefusal
 	for _, e := range proposed {
@@ -214,7 +248,7 @@ func judgeColumns(active Generation, held Holders, proposed []Entry, declared ma
 		}
 	}
 	if len(refusals) > 0 {
-		return refusals, nil
+		return refusals, nil, nil
 	}
 	var repairs []ColumnRepair
 	for _, column := range sortedColumns(j.shared) {
@@ -222,7 +256,13 @@ func judgeColumns(active Generation, held Holders, proposed []Entry, declared ma
 			repairs = append(repairs, ColumnRepair{Column: column, Holders: j.shared[column]})
 		}
 	}
-	return nil, repairs
+	var renamed []NameRepair
+	for _, e := range active.Entries {
+		if sharer, ok := takesSharedName(j.names, e); ok {
+			renamed = append(renamed, NameRepair{Entry: e, Sharer: sharer, Column: j.sharers[sharer.AttrID][0]})
+		}
+	}
+	return nil, repairs, renamed
 }
 
 // activeHolder reports a holder of column the active generation records as
@@ -241,7 +281,7 @@ func (j columnJudge) refusal(e Entry) (ColumnRefusal, bool) {
 	if columns := j.sharers[e.AttrID]; len(columns) > 0 && !e.Retired {
 		return ColumnRefusal{Column: columns[0], Entry: e, Reason: j.sharerRefusal(e, columns)}, true
 	}
-	if holder, ok := j.names[parquetKey(e.Name)]; ok && holder.AttrID != e.AttrID && !e.Retired {
+	if holder, ok := takesSharedName(j.names, e); ok {
 		column := j.sharers[holder.AttrID][0]
 		return ColumnRefusal{Column: column, Entry: e, Reason: j.nameRefusal(e, holder, column)}, true
 	}

@@ -51,8 +51,6 @@ func TestReadHoldersAnswersEveryBindingAnyGenerationRecorded(t *testing.T) {
 	}
 }
 
-// TestGateRefusesAnActiveGenerationThatSharesAColumn: a generation an
-
 // requireGateRefusesSharing asserts that the gate refuses d with
 // ErrColumnConflict alone, naming every want.
 func requireGateRefusesSharing(t *testing.T, pool *pgxpool.Pool, registry, name string, d Declaration, wants ...string) {
@@ -142,4 +140,44 @@ func TestGateRefusesTheSoleHolderOfAColumnAnotherHeld(t *testing.T) {
 		t.Fatalf("Gate after the repair = %v (%v), want schema 9 on generation 3", loaded, err)
 	}
 	requireGateRefusesSharing(t, pool, registry, "from before the repair", current, "the declaration holds x (id 1) as active", "the declaration holds y (id 2) as active")
+}
+
+// TestGateRefusesAnAttributeUnderASharersName: an earlier release retired
+// x and y, which shared integer_01, x's entry was hand-deleted and it
+// recorded X under a new id. DuckDB resolves X to the parquet column x was
+// flushed under, so no process starts while X is active, whatever it
+// declares, and retiring X is the repair.
+func TestGateRefusesAnAttributeUnderASharersName(t *testing.T) {
+	pool, registry := ledgerFixture(t)
+	ctx := context.Background()
+	z := onColumn(4, "z", col3)
+	writeGenerations(t, pool, registry,
+		[]Entry{onColumn(1, "x", col1), z},
+		[]Entry{retiredOn(1, "x", col1), onColumn(2, "y", col1), z},
+		[]Entry{retiredOn(1, "x", col1), retiredOn(2, "y", col1), z},
+		[]Entry{retiredOn(1, "x", col1), retiredOn(2, "y", col1), eav(3, "X", forma.ValueTypeInteger), z})
+	current := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{retiredOn(2, "y", col1), eav(3, "X", forma.ValueTypeInteger), z}}
+	older := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{retiredOn(2, "y", col1), z}}
+	for name, d := range map[string]Declaration{"the generation records": current, "that lacks X": older} {
+		if problems := Contained(d, Generation{Number: 4, Entries: []Entry{retiredOn(1, "x", col1), retiredOn(2, "y", col1), eav(3, "X", forma.ValueTypeInteger), z}}); len(problems) != 0 {
+			t.Fatalf("the declaration %s is contained in the generation, got %v", name, problems)
+		}
+		requireGateRefusesSharing(t, pool, registry, name, d, "active generation 4 records X (id 3) as active under the parquet name of x (id 1)",
+			"main column integer_01 for x (id 1, recorded on it since generation 1) and y (id 2, recorded on it since generation 2)")
+	}
+	if n, _, err := ReadPointer(ctx, pool, registry, 9); err != nil || n != 4 {
+		t.Fatalf("the gate only reads: generation 4 must stay active, got %d (%v)", n, err)
+	}
+
+	if err := writeCommitted(t, pool, registry, record(4, "h5", retiredOn(1, "x", col1), retiredOn(2, "y", col1), retiredEAV(3, "X"), z)); err != nil {
+		t.Fatalf("Write generation 5: %v", err)
+	}
+	repaired := Declaration{SchemaName: "orders", SchemaID: 9, Entries: []Entry{retiredOn(2, "y", col1), retiredEAV(3, "X"), z}}
+	if loaded, err := Gate(ctx, pool, registry, []Declaration{repaired}); err != nil || loaded[9] != 5 {
+		t.Fatalf("Gate after the repair = %v (%v), want schema 9 on generation 5", loaded, err)
+	}
+	if loaded, err := Gate(ctx, pool, registry, []Declaration{older}); err != nil || loaded[9] != 5 {
+		t.Fatalf("a declaration that lacks X starts after the repair, got %v (%v)", loaded, err)
+	}
+	requireGateRefusesSharing(t, pool, registry, "from before the repair", current, "the declaration holds X (id 3) as active under the parquet name of x (id 1)")
 }
