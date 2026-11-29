@@ -15,6 +15,11 @@ import (
 // hold as active: it refuses to start.
 var ErrNotActive = errors.New("the declaration is not the active generation")
 
+// ErrColumnConflict reports an active generation that records one main
+// column for more than one entry (#741). No process starts on it, whatever
+// it declares, until apply-schema records a generation that repairs it.
+var ErrColumnConflict = errors.New("the active generation records a main column for more than one attribute")
+
 // Contained answers why decl cannot run against the active generation, and
 // nothing when it can. Every attribute decl holds, retired ones included,
 // must be in the active generation under the same id with the same name,
@@ -44,15 +49,17 @@ func Contained(decl Declaration, active Generation) []string {
 // Gate checks each declaration a data-plane process loaded against its
 // schema's active generation, read for every schema in one query, and
 // answers the generation each schema runs on. It refuses, naming every
-// failing schema, when a schema has no baseline or Contained finds a
-// problem.
+// failing schema, when a schema has no baseline, when Contained finds a
+// problem, or when the active generation records a main column for more
+// than one entry: a declaration cannot show that conflict, since the entry
+// it lacks may be the other one.
 func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]int64, error) {
 	active, err := readAllActive(ctx, q, registry)
 	if err != nil {
 		return nil, err
 	}
 	loaded := make(map[int16]int64, len(decls))
-	var refusals []string
+	var refusals, conflicts []string
 	for _, decl := range sortedDeclarations(decls) {
 		gen, ok := active[decl.SchemaID]
 		label := fmt.Sprintf("schema %s (id %d)", decl.SchemaName, decl.SchemaID)
@@ -60,18 +67,36 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 			refusals = append(refusals, label+": has no active generation (no baseline); run baseline-schema")
 			continue
 		}
+		shared := columnConflictProblems(gen)
+		if len(shared) > 0 {
+			conflicts = append(conflicts, label+": "+strings.Join(shared, "; ")+
+				"; run apply-schema, which names every entry that must leave the column, and apply that repair before any process starts")
+		}
 		problems := Contained(decl, gen)
 		if len(problems) > 0 {
 			refusals = append(refusals, label+": "+strings.Join(problems, "; ")+
 				"; deploy the declaration apply-schema recorded, or apply this one first")
-			continue
 		}
-		loaded[decl.SchemaID] = gen.Number
+		if len(shared) == 0 && len(problems) == 0 {
+			loaded[decl.SchemaID] = gen.Number
+		}
 	}
-	if len(refusals) > 0 {
-		return nil, fmt.Errorf("schema registry table %s: %w:\n  %s", registry, ErrNotActive, strings.Join(refusals, "\n  "))
+	if err := gateError(refusals, conflicts); err != nil {
+		return nil, fmt.Errorf("schema registry table %s: %w", registry, err)
 	}
 	return loaded, nil
+}
+
+// gateError answers the gate's refusal, one sentinel per kind found.
+func gateError(refusals, conflicts []string) error {
+	var kinds []error
+	if len(refusals) > 0 {
+		kinds = append(kinds, fmt.Errorf("%w:\n  %s", ErrNotActive, strings.Join(refusals, "\n  ")))
+	}
+	if len(conflicts) > 0 {
+		kinds = append(kinds, fmt.Errorf("%w:\n  %s", ErrColumnConflict, strings.Join(conflicts, "\n  ")))
+	}
+	return errors.Join(kinds...)
 }
 
 func sortedDeclarations(decls []Declaration) []Declaration {

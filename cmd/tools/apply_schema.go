@@ -74,6 +74,8 @@ func runApplySchema(ctx context.Context, args []string) error {
 		fmt.Println("Judges each registered schema's declaration in --schema-dir against its active generation")
 		fmt.Println("and records it as the next generation when every change is allowed. A refused change")
 		fmt.Println("records nothing for any schema. Run it before rolling the data plane onto the new files.")
+		fmt.Println("A main column is never handed from one attribute to another: binding an attribute to a")
+		fmt.Println("column the ledger has recorded for a different one is refused, a removed entry included.")
 		fmt.Println("")
 		fmt.Println("Options:")
 		flags.PrintDefaults()
@@ -163,7 +165,11 @@ func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]sche
 			refusals = append(refusals, fmt.Sprintf("schema %s (id %d) has no active generation; run baseline-schema first", target.name, target.id))
 			continue
 		}
-		plan := schemaledger.PlanApply(active, decl)
+		held, err := schemaledger.ReadHolders(ctx, tx, opts.schemaTable, target.id)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read the recorded column bindings of schema %s: %w", target.name, err)
+		}
+		plan := schemaledger.PlanApply(active, held, decl)
 		plans = append(plans, plan)
 		refusals = append(refusals, plan.Refusals()...)
 		unmigrated, err := unmigratedRFC3339Changes(ctx, tx, opts.entityMain, target.name, active, plan)
@@ -213,6 +219,10 @@ func selectRegisteredSchemas(ctx context.Context, q schemaledger.Querier, opts l
 
 func printApplyPlans(out io.Writer, plans []schemaledger.Plan) {
 	for _, plan := range plans {
+		if plan.Unchanged() && len(plan.Columns) > 0 {
+			fmt.Fprintf(out, "Schema %s (id %d): generation %d is the declaration, and it holds a main-column conflict\n", plan.SchemaName, plan.SchemaID, plan.From)
+			continue
+		}
 		if plan.Unchanged() {
 			fmt.Fprintf(out, "Schema %s (id %d): generation %d is the declaration; nothing to apply\n", plan.SchemaName, plan.SchemaID, plan.From)
 			continue

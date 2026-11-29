@@ -20,17 +20,39 @@ type Plan struct {
 	// Changes lists every attribute whose entry differs from the active
 	// generation, additions and removals included, ordered by id.
 	Changes []Change
+	// Columns lists every main-column binding the ownership rule refuses in
+	// the generation the plan would record, or, for an unchanged
+	// declaration, in the active generation itself (#741).
+	Columns []ColumnRefusal
+	// Repairs lists each main column the active generation records for more
+	// than one entry and the plan binds to none.
+	Repairs []ColumnRepair
 }
 
 // Unchanged reports a declaration identical to the active generation's
 // files: there is nothing to record.
 func (p Plan) Unchanged() bool { return len(p.Changes) == 0 && p.Hash == "" }
 
-// Refusals answers every refused change, one line each.
-func (p Plan) Refusals() []string { return p.reasons(Refused) }
+// Refusals answers every refused change and every refused main-column
+// binding, one line each.
+func (p Plan) Refusals() []string {
+	out := p.reasons(Refused)
+	for _, c := range p.Columns {
+		out = append(out, fmt.Sprintf("schema %s (id %d) attribute %s (id %d): %s",
+			p.SchemaName, p.SchemaID, c.Entry.Name, c.Entry.AttrID, c.Reason))
+	}
+	return out
+}
 
-// Warnings answers every allowed change that comes with a warning.
-func (p Plan) Warnings() []string { return p.reasons(AllowedWithWarning) }
+// Warnings answers every allowed change that comes with a warning, and what
+// each column repair leaves in place.
+func (p Plan) Warnings() []string {
+	out := p.reasons(AllowedWithWarning)
+	for _, r := range p.Repairs {
+		out = append(out, fmt.Sprintf("schema %s (id %d): %s", p.SchemaName, p.SchemaID, r.warning(p.From)))
+	}
+	return out
+}
 
 func (p Plan) reasons(v Verdict) []string {
 	var out []string
@@ -48,9 +70,16 @@ func (p Plan) reasons(v Verdict) []string {
 // Otherwise every attribute both hold is judged by Judge; an attribute only
 // the declaration holds is an addition, and one only the active generation
 // holds is carried into the new generation as retired.
-func PlanApply(active Generation, decl Declaration) Plan {
+//
+// The main columns of the whole generation the plan would record, carried
+// entries included, are then judged by the ownership rule (ownership.go)
+// against held, every binding the schema's ledger has recorded. An unchanged
+// declaration is judged too, so a conflict the active generation already
+// records is refused rather than reported as nothing to apply.
+func PlanApply(active Generation, held Holders, decl Declaration) Plan {
 	plan := Plan{SchemaName: decl.SchemaName, SchemaID: decl.SchemaID, From: active.Number}
 	if decl.Hash == active.Hash {
+		plan.Columns, _ = judgeColumns(active, held, active.Entries, declaredIDs(decl.Entries))
 		return plan
 	}
 	plan.Hash = decl.Hash
@@ -85,7 +114,16 @@ func PlanApply(active Generation, decl Declaration) Plan {
 	}
 	sortEntries(plan.Entries)
 	sortChanges(plan.Changes)
+	plan.Columns, plan.Repairs = judgeColumns(active, held, plan.Entries, declared)
 	return plan
+}
+
+func declaredIDs(entries []Entry) map[int16]bool {
+	ids := make(map[int16]bool, len(entries))
+	for _, e := range entries {
+		ids[e.AttrID] = true
+	}
+	return ids
 }
 
 func sortChanges(changes []Change) {

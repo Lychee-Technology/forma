@@ -384,7 +384,9 @@ Three cases the table leaves open were ruled by the owner on 2026-10-26
 `items_type` change is refused; every `valueType` change the table does not
 list is refused; and a binding change alone is allowed, while a type change
 and a binding change in one apply are refused, so that each is judged
-against the storage it actually runs on.
+against the storage it actually runs on. A binding change is still refused
+when it binds the attribute to a main column the ledger has recorded for
+another attribute (#741, under [Generations](#generations)).
 
 One binding change also reads stored data (#842): `iso8601` to `rfc3339` on
 the same column is allowed as a binding change, but `apply-schema` refuses it
@@ -420,7 +422,9 @@ schema, attribute, column and remaining count. It counts with the
 - **The data plane only reads:** the server, the Lambda entrypoint,
   `cdc-flush` and `cdc-init` refuse to start when a schema has no active
   generation, or when an attribute they declare is missing from the active
-  generation or differs from it in name, type, `items_type` or binding. One
+  generation or differs from it in name, type, `items_type` or binding. They
+  also refuse a schema whose active generation records one main column for
+  more than one attribute (#741), whatever they declare. One
   query reads every schema, and the refusal lists each failing one. Lacking
   an attribute the active generation has is allowed: that is an older process.
   A differing retired flag is allowed too, so a process from before a removal
@@ -444,6 +448,22 @@ schema, attribute, column and remaining count. It counts with the
   narrowing, while a change the table allows goes through. Declaring the ID
   under a different name is refused, so a rename stays a removal plus an
   addition under a new ID.
+- A main column is never handed from one attribute to another (#741). A
+  column's stored values carry no attribute, so `apply-schema` refuses to bind
+  an attribute to a main column it does not already hold when any recorded
+  generation of the schema bound a different attribute to it: a removed entry,
+  hand-deleted from the attributes file or not, one that has since moved away,
+  or one that moves away in the same apply. The check covers the whole
+  generation the apply would record, carried entries included, and reads
+  ledger entries only, never stored values; a column is therefore never
+  released, and a read-only alias of a system column is exempt. An active
+  generation that already records one column for two attributes, which a
+  release before #741 could record, is refused at start and by every apply
+  that leaves an entry on that column; the repair moves every entry off it and
+  no stored value. See
+  [Main-column ownership in the generation ledger](./schema-consistency-migration.md#main-column-ownership-in-the-generation-ledger-741).
+  The ledger's history starts at a schema's baseline, so a binding from before
+  it is not known.
 - Rollback is a roll-forward: a new generation with the old content, judged by
   the same rules.
 

@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/schemameta"
 	"github.com/lychee-technology/forma/internal/transform"
@@ -27,6 +29,14 @@ import (
 // repository of its own.
 func ukEnvWithAttributes(t *testing.T, env *txEnv, edit func(attrs map[string]map[string]any)) *txEnv {
 	t.Helper()
+	return ukEnvOnDeclaration(t, env, edit, applySchemaLedger)
+}
+
+// ukEnvOnDeclaration is ukEnvWithAttributes with the step that records the
+// edited declaration in the generation ledger chosen by the caller.
+func ukEnvOnDeclaration(t *testing.T, env *txEnv, edit func(attrs map[string]map[string]any),
+	record func(*testing.T, context.Context, *pgxpool.Pool, string, string)) *txEnv {
+	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.CopyFS(dir, os.DirFS(ukSchemaDir)))
 	path := filepath.Join(dir, ukAccount+"_attributes.json")
@@ -38,7 +48,7 @@ func ukEnvWithAttributes(t *testing.T, env *txEnv, edit func(attrs map[string]ma
 	raw, err = json.Marshal(attrs)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, raw, 0o600))
-	applySchemaLedger(t, env.ctx, env.postgresPool, env.schemaTable, dir)
+	record(t, env.ctx, env.postgresPool, env.schemaTable, dir)
 
 	registry, err := schemameta.NewFileSchemaRegistry(env.postgresPool, env.schemaTable, dir)
 	require.NoError(t, err)
@@ -152,16 +162,21 @@ func TestUniqueKeySharedRepositoryConstructionDuringWrites(t *testing.T) {
 // unchanged, so the old startup check passed, and a create of handle "acme" took
 // a value the row holds as read, committing a duplicate. The check now
 // refuses until a build re-derives the entries from the rows as stored.
+//
+// apply-schema no longer records that declaration: handing text_01 from
+// tenant to handle is refused (#741). A deployment that recorded it before
+// still starts on it, since the generation holds no column for two
+// attributes, so the declaration is recorded here as that release did.
 func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 	env := setupUniqueKeyEnv(t)
 	_, _, err := env.ukCatalog(t).BuildUniqueKeysOfEmptySchemas(env.ctx, env.postgresPool, env.tables)
 	require.NoError(t, err)
 	env.mustCreateAccount(t, "acme", "x@y", "")
 
-	moved := ukEnvWithAttributes(t, env, func(attrs map[string]map[string]any) {
+	moved := ukEnvOnDeclaration(t, env, func(attrs map[string]map[string]any) {
 		bindTenantToText02(attrs)
 		attrs["handle"]["column_binding"] = map[string]any{"col_name": "text_01"}
-	})
+	}, forceSchemaLedger)
 	catalog := moved.ukCatalog(t)
 	err = catalog.CheckUniqueKeysBuilt(env.ctx, env.postgresPool, env.tables.EntityMain)
 	require.Error(t, err, "keys built while tenant was in text_01 and handle in EAV must not pass as built")

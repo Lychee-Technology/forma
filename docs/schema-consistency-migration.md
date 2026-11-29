@@ -33,7 +33,16 @@ A later release (`#342`) adds one more startup check:
 - any active attribute that rebinds a **retired** attributeID, main-column
   binding, or folded parquet column fails **server startup**
 
-All three are covered below.
+A later release (`#741`) adds one more startup check, and one more
+`apply-schema` refusal:
+
+- a schema whose active generation records one main column for more than one
+  attribute fails startup of the server, the Lambda entrypoint, `cdc-flush`
+  and `cdc-init`
+- `apply-schema` refuses to bind an attribute to a main column the schema's
+  generation ledger has recorded for a different attribute
+
+All of these are covered below.
 
 ## Retired attach hot leg (`#858`)
 
@@ -467,11 +476,23 @@ two is not symmetric**, so assess them separately:
   that node ever resolved to a scalar again, which is not an operator action;
   treat `attributeID` 25 as permanently reserved.
 
-**Residual gap.** An attribute whose ledger entry was hand-deleted *before*
-`#342` leaves no record at all, so the guard cannot see it and its
-`attributeID` looks free. For those schemas the never-reuse rule is still
-documentation-only: check the schema files' version history before assigning any
-`attributeID` that no current entry claims.
+**Residual gap.** The startup guard reads only `<schema>_attributes.json`, so
+an entry hand-deleted from that file is invisible to it. The generation ledger
+(`#733`) does not depend on the file, and it closes the gap for every removal
+made after the schema's baseline: each generation carries a removed
+attribute's entry as retired whether or not the file still holds it. So
+`apply-schema` refuses to declare its `attributeID` under another name, and
+since `#741` refuses to bind another attribute to its main column; see
+[Main-column ownership in the generation ledger](#main-column-ownership-in-the-generation-ledger-741).
+
+A removal from before the baseline still leaves no record anywhere: not in the
+file, because the entry was deleted, and not in the ledger, because
+`baseline-schema` recorded the file as it then was. For those attributes the
+never-reuse rule is still documentation-only: check the schema files' version
+history before assigning any `attributeID` or main column that no current
+entry claims. The folded parquet column of a hand-deleted entry is in the same
+position whenever it was removed: that collision is checked only against the
+entries the file holds.
 
 **Rebuilding a lost ledger entry.** Hand-add the entry back to
 `<schema>_attributes.json` under its original name, with its original
@@ -492,7 +513,9 @@ The `column_binding` matters as much as the id, and like `valueType` it has to b
 recovered from the schema files' version history — nothing derives it. Omit it
 and the entry reserves only the id: a later attribute can bind that main-table
 column with the guard silent, and reads then serve the retired attribute's stale
-values out of `text_01`. The third reserved resource, the folded parquet column,
+values out of `text_01`. (For an entry removed after the schema's baseline the
+generation ledger still refuses that binding at `apply-schema`, `#741`; an
+entry from before the baseline has only this file to protect it.) The third reserved resource, the folded parquet column,
 needs no separate field — it is derived from the attribute name, which this
 recipe already requires you to restore.
 
@@ -511,6 +534,143 @@ surfacing, not a regression, and the fix is to give the *newer* attribute an
 unused id/column/name. And the `valueType` you record must be the one the stored
 rows actually carry: get it wrong and a future re-add restores values through the
 wrong physical column.
+
+### Main-column ownership in the generation ledger (`#741`)
+
+A main column's stored values carry no attribute: whichever attribute is bound
+to `integer_01` reads everything in it. The `#342` startup guard protects a
+retired attribute's column only while its entry is in
+`<schema>_attributes.json`. The generation ledger
+([Generations](./schema-evolution.md#generations)) does not depend on the
+file: every generation carries a removed attribute's entry, and the ledger
+keeps every earlier generation. `apply-schema` uses both to enforce one rule
+per schema: **a main column is never handed from one attribute to another.**
+
+`apply-schema` refuses a declaration that
+
+- binds an attribute to a main column it does not already hold, when any
+  recorded generation of the schema bound a different attribute to that
+  column; or
+- leaves any entry on a column the active generation already records for more
+  than one (below).
+
+How the earlier holder's entry looks now makes no difference. It may be
+hand-deleted from the file, edited to another column or to EAV-only, retired,
+re-added and moved away in an earlier apply, or moved away in this same apply;
+the column still holds its values. Two attributes exchanging columns are
+refused for the same reason. A refusal records nothing for any schema and
+leaves every active generation where it was:
+
+```text
+schema orders (id 100) attribute y (id 2): main column integer_01 holds the stored values of attribute x (id 1, retired, not in the attributes file, recorded on it since generation 1), and y would read them as its own; a main column is never handed to another attribute, and removing or editing an entry does not release the column it was recorded on. Bind y to a main column no other attribute has held, or leave it EAV-only
+```
+
+Still allowed: binding an attribute to a main column no other attribute of the
+schema has held, keeping a binding, moving an attribute off a column, and
+returning an attribute to a column only it has held.
+
+**There is no release.** A main column the ledger has recorded for an
+attribute stays that attribute's, even if no value was ever written to it,
+because the rule is judged from ledger entries alone, like the rest of D2:
+`apply-schema` reads no stored value for it, so no verdict rests on a count
+that a running writer could change a moment later. `entity_main` has two or
+three columns of most types, so plan for it: a rename of a bound attribute (a
+removal plus an addition under a new id) needs a column no attribute has
+held, or the new attribute stays EAV-only. Emptying a column and releasing it
+would be an explicit migration, which does not exist yet (`#730`).
+
+The rule covers the columns an attribute's values are written to. A binding to
+a system column (`ltbase_created_at` and the like) is a read-only alias of a
+value the writer sets itself, so the ledger lets any number of entries alias
+one; the `#342` guard still refuses two such entries in one attributes file.
+
+**A conflict already recorded.** A release before `#741` could record the
+pair: `x` retired on `integer_01` and `y` on `integer_01`, after `x`'s entry
+was hand-deleted. A process from before the removal declares `x`, one from
+after it declares `y`, the generation contains both declarations, and both
+write `integer_01`. Such a generation is not grandfathered:
+
+- The server, the Lambda entrypoint, `cdc-flush` and `cdc-init` refuse to
+  start on the schema, whatever they declare:
+
+  ```text
+  the active generation records a main column for more than one attribute:
+    schema orders (id 100): active generation 2 records main column integer_01 for x (id 1, retired) and y (id 2), and the column's stored values cannot belong to more than one attribute; run apply-schema, which names every entry that must leave the column, and apply that repair before any process starts
+  ```
+
+- `apply-schema` refuses every declaration that leaves an entry on the column,
+  the unchanged files included, with one line per entry still on it:
+
+  ```text
+  schema orders (id 100) attribute y (id 2): active generation 2 records main column integer_01 for more than one attribute, and the ledger has recorded on it x (id 1, retired, not in the attributes file, recorded on it since generation 1) and y (id 2, recorded on it since generation 2); nothing shows which stored value is whose, so no attribute keeps or takes the column. Repair: declare y on a main column no other attribute has held, or EAV-only, and every other entry likewise, and apply; that moves and deletes no stored value
+  ```
+
+So check before upgrading the data plane: the new release's
+`apply-schema -dry-run`, run against the deployment's `SCHEMA_DIR`, reports
+every such conflict and records nothing.
+
+**The repair.** For a conflicting schema `apply-schema` accepts only a
+declaration in which every entry has left the column, each for a main column
+no other attribute has held or for EAV-only. Neither entry keeps it, because
+whichever stayed would read what the other wrote: `y` kept on the column
+reads `x`'s older values, and `x` kept there reads, once it is declared
+again, every value `y` wrote while the conflict lasted. The column is left
+bound to nothing, and the first rule keeps it that way: both attributes are
+in its history, so neither can return and no third can take it.
+
+1. Run `apply-schema -dry-run`. The refusal names the column and every entry
+   that must leave it.
+2. In `<schema>_attributes.json`, give each of those attributes a
+   `column_binding` on a main column no attribute has held, or remove its
+   `column_binding`. For an entry that is missing from the file, the refusal
+   says so: restore it as retired, with its id and type and without the
+   binding.
+3. Run `apply-schema -dry-run`, then `apply-schema`. It reports the repair as
+   a warning and stores that warning on the generation it records.
+4. Restart every process on the repaired declaration. After the repair the
+   gate refuses any declaration that still binds either attribute to the
+   column, but it checks a process only when it starts: one that started on
+   the conflicting generation, which only a release before `#741` can have,
+   keeps writing the column under its own declaration until it stops.
+
+**What the repair does to stored values: nothing.** It records ledger entries
+and reads, moves, clears and rewrites no row of `entity_main`, the EAV table,
+`change_log` or parquet. What follows is therefore the ordinary consequence of
+a D2 binding change, which never moves a value:
+
+- Every value in the shared column stays there, and no attribute reads the
+  column again. The ledger cannot tell which attribute wrote which value and
+  neither can the tool, which is why it copies nothing: copying the column
+  into one attribute's new storage would hand it the other's values as well.
+- Each attribute that left reads its new storage, which holds nothing for
+  rows written before the repair.
+- Parquet objects flushed before the repair are not rewritten. The lakehouse
+  stores an attribute under its name, not under its main column, so a row
+  flushed while the conflict lasted carries the shared column's value under
+  the name of whichever attribute the flushing process declared there. A
+  federated read serves that copy until the row is next written.
+
+The values are still in the column for an operator who can tell which rows
+are whose: read them with SQL and write them again through the API after the
+repair, as ordinary updates. Do not update `entity_main` by hand for this: a
+direct update writes no `change_log` row, so a flushed row would keep serving
+its old parquet copy and CDC would have nothing to publish.
+
+**Limits.**
+
+- The ledger's history starts at the schema's baseline (`baseline-schema`, or
+  generation 1 from `init-db`). A removal or a handover from before it left no
+  entry in any generation, so `apply-schema` cannot refuse the reuse of that
+  column. Check the schema files' version history before binding a main column
+  that no entry claims, as for an `attributeID`.
+- A handover an earlier release already completed is not undone. If `y` alone
+  holds a column that `x` held in an earlier generation, the active generation
+  records the column for one entry, so no two processes are admitted onto it,
+  and later applies are not refused over it; moving `y` would only put `y`'s
+  own values out of reach. `y` still reads whatever `x` left in rows not
+  written since. `x` cannot return to that column.
+- `drop-schema` deletes a schema's ledger together with its rows, so a
+  re-registered schema starts a new history.
 
 ### Storage-column mismatches
 
@@ -1347,6 +1507,10 @@ LIMIT 50;
 - every schema name in `schema_registry` has a resolvable `<name>.json` in `SCHEMA_DIR` (`#314` startup check)
 - no active attribute reuses a `retired` attributeID, main-column binding, or folded parquet column (`#342` startup check)
 - every active `column_binding.col_name` is a column `entity_main` has (`#557` startup check)
+- the new release's `apply-schema -dry-run` reports no main column recorded for
+  more than one attribute (`#741` startup check); repair one before deploying,
+  as described in
+  [Main-column ownership in the generation ledger](#main-column-ownership-in-the-generation-ledger-741)
 - no EAV `smallint`/`integer` value outside its declared type is reported
   (`#501`, `#729`): the upgraded server refuses to read such rows; rewrite
   each one through the API, naming the attribute, then run `cdc-flush`. Pass
