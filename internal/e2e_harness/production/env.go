@@ -353,6 +353,10 @@ func (e *Env) buildCDCConfig() cdc.CDCConfig {
 		// The epochs read before e.Registry loaded (loadRegistry): every run
 		// is given the registry they belong to.
 		RegistryEpochs: e.RegistryEpochs,
+		// The table cdc-flush and cdc-init name: a run's marks check the
+		// promotion state beside it, whatever registry the run is given
+		// (#742, R3-F1).
+		SchemaRegistryTable: e.Tables.SchemaRegistry,
 	}
 	return cfg
 }

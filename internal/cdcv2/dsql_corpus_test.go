@@ -32,7 +32,7 @@ func TestDSQLCorpus(t *testing.T) {
 	require.NoError(t, err)
 	w, err := New(Config{
 		DB: db, Engine: forma.EngineAuroraDSQL, EntityMain: "entity_main", ChangeLog: "change_log",
-		Layout: manifestv2.Layout{Prefix: "data"}, Store: st, Cache: cache,
+		Layout: manifestv2.Layout{Prefix: "data"}, Store: st, Cache: cache, Fence: admitAll,
 	})
 	require.NoError(t, err)
 	rows := []uuid.UUID{uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())}

@@ -100,6 +100,10 @@ func openTarget(t *testing.T) (*sql.DB, forma.DatabaseEngine, bool) {
 	return db, forma.EnginePostgreSQL, false
 }
 
+// admitAll is a promotion fence that admits every mark: the fixture has no
+// promotion state, and a writer that marks needs a fence (Config.Fence).
+func admitAll(context.Context, *sql.Tx, int16) error { return nil }
+
 // writer answers a writer over the fixture, adjusted by mods.
 func (f *fixture) writer(t *testing.T, mods ...func(*Config)) *Writer {
 	t.Helper()
@@ -107,7 +111,7 @@ func (f *fixture) writer(t *testing.T, mods ...func(*Config)) *Writer {
 	require.NoError(t, err)
 	cfg := Config{
 		DB: f.db, Engine: f.engine, EntityMain: f.entityMain, ChangeLog: f.changeLog,
-		Layout: f.layout, Store: f.store, Cache: cache, StagingBudget: time.Minute,
+		Layout: f.layout, Store: f.store, Cache: cache, StagingBudget: time.Minute, Fence: admitAll,
 	}
 	for _, mod := range mods {
 		mod(&cfg)

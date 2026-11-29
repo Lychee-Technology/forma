@@ -72,6 +72,9 @@ func RunOnce(ctx context.Context, cfg CDCConfig, s3Client S3Client, dryRun bool,
 	if _, err := runEpochs(cfg); err != nil {
 		return FlushReport{}, fmt.Errorf("cdc flush configuration: %w", err)
 	}
+	if _, err := fenceTable(cfg, schemaRegistry); err != nil {
+		return FlushReport{}, fmt.Errorf("cdc flush configuration: %w", err)
+	}
 	region, credProvider, defaultS3Client, err := setupAWSClient(ctx, cfg)
 	if err != nil {
 		return FlushReport{}, fmt.Errorf("setup aws client: %w", err)
@@ -227,8 +230,9 @@ type schemaFlushContext struct {
 	// locker is the per-schema lock of the run's database engine; nil takes
 	// the PostgreSQL advisory lock.
 	locker SchemaLocker
-	// fence is the promotion fence the run's marks check (promotionFence);
-	// nil checks nothing.
+	// fence is the promotion fence the run's marks check (promotionFence).
+	// A run always has one: a run that cannot name its state table is
+	// refused before it starts.
 	fence func(context.Context, *sql.Tx, int16) error
 	// flushed collects what each schema published, for the run's report.
 	flushed         []SchemaFlush

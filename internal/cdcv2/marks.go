@@ -82,10 +82,11 @@ func (w *Writer) mark(ctx context.Context, tx *sql.Tx, schemaID int16, entries [
 	if len(entries) == 0 {
 		return 0, nil
 	}
-	if w.cfg.Fence != nil {
-		if err := w.cfg.Fence(ctx, tx, schemaID); err != nil {
-			return 0, fmt.Errorf("mark %d entries of schema %d flushed: %w", len(entries), schemaID, err)
-		}
+	if w.cfg.Fence == nil {
+		return 0, fmt.Errorf("mark %d entries of schema %d flushed: %w", len(entries), schemaID, ErrNoFence)
+	}
+	if err := w.cfg.Fence(ctx, tx, schemaID); err != nil {
+		return 0, fmt.Errorf("mark %d entries of schema %d flushed: %w", len(entries), schemaID, err)
 	}
 	if len(entries) > MaxMarkEntries {
 		return 0, fmt.Errorf("mark %d entries of schema %d in one statement: at most %d (MaxMarkEntries) fit its bind parameters", len(entries), schemaID, MaxMarkEntries)

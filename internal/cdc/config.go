@@ -110,8 +110,11 @@ type CDCConfig struct {
 	// run's marks may consume change_log entries: none while an
 	// EAV-to-bound promotion of the schema is backfilled, and none from a
 	// run on a generation a promotion superseded. Empty takes the name from
-	// a registry that knows it (the gated file registry); a run on a gated
-	// registry that cannot name it is refused.
+	// a registry that knows it (the gated file registry). A run that names
+	// neither is refused before any I/O (ErrSchemaRegistryTableRequired):
+	// it could not tell whether a promotion is being backfilled. A registry
+	// that cannot say which generation it loaded (schemaledger.Tracker)
+	// flushes a schema only while no promotion of it has activated.
 	SchemaRegistryTable string
 }
 

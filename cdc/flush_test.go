@@ -89,6 +89,37 @@ func TestRunOnceRefusesABatchAPostgreSQLMarkCannotBind(t *testing.T) {
 	}
 }
 
+// A caller-supplied registry that is not the generation gate's names no
+// schema registry table, so a run that names none either cannot find the
+// EAV-to-bound promotion state its marks must check. Both public entry
+// points refuse it with a sentinel a caller can match, before any setup
+// (R3-F1), rather than flush without the fence.
+func TestRunOnceRefusesARunThatCannotFindItsPromotionFence(t *testing.T) {
+	cfg := Config{RegistryEpochs: map[int16]int64{}, PGHost: "unreachable.invalid", PGPort: 1}
+	entrypoints := map[string]func() error{
+		"RunOnce": func() error {
+			_, err := RunOnce(context.Background(), cfg, nil, false, zap.NewNop(), emptyRegistry{})
+			return err
+		},
+		"FlushRunner.RunOnce": func() error {
+			runner := NewFlushRunner(zap.NewNop())
+			defer func() { _ = runner.Close() }()
+			_, err := runner.RunOnce(context.Background(), cfg, nil, false, emptyRegistry{})
+			return err
+		},
+	}
+	for entry, run := range entrypoints {
+		t.Run(entry, func(t *testing.T) {
+			if err := run(); !errors.Is(err, ErrSchemaRegistryTableRequired) {
+				t.Fatalf("errors.Is(%v, ErrSchemaRegistryTableRequired) = false", err)
+			}
+		})
+	}
+	if ErrSchemaRegistryTableRequired != internalcdc.ErrSchemaRegistryTableRequired {
+		t.Fatal("cdc.ErrSchemaRegistryTableRequired must be the value internal/cdc returns")
+	}
+}
+
 // The writer's refusals are the publication package's sentinels, so a
 // scheduler on the public API matches them by value: AWAITING_INIT calls for
 // a cdc-init, a missing record for init-db.

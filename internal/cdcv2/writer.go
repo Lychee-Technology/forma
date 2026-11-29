@@ -126,14 +126,17 @@ type Config struct {
 	// can hit (Point). An error it answers fails the step there, as the
 	// fault would. Tests inject faults through it; production leaves it nil.
 	Failpoint func(context.Context, Point) error
-	// Fence, when set, is called in every transaction that marks
-	// change_log entries flushed (a flush's publication, an init's
-	// handoff), before the marks, for the schema it marks. An error fails
-	// the transaction, which then marks nothing. cdc-flush and cdc-init
-	// set it to the EAV-to-bound promotion's write fence (#742): while a
-	// promotion is backfilled, the rows it queued must stay dirty until
-	// the promoted declaration is active, and a run on a generation the
-	// promotion superseded must not mark them consumed.
+	// Fence is called in every transaction that marks change_log entries
+	// flushed (a flush's publication, an init's handoff), before the
+	// marks, for the schema it marks. An error fails the transaction,
+	// which then marks nothing. It is the EAV-to-bound promotion's write
+	// fence (#742): while a promotion is backfilled, the rows it queued
+	// must stay dirty until the promoted declaration is active, and a run
+	// on a generation the promotion superseded must not mark them
+	// consumed. A writer that marks needs one, as it needs ChangeLog
+	// (needMarks): a writer without it flushes and inits nothing, so no
+	// configuration can consume those rows unchecked (R3-F1). A compaction
+	// marks nothing and needs none.
 	Fence func(ctx context.Context, tx *sql.Tx, schemaID int16) error
 }
 
@@ -222,10 +225,18 @@ func (w *Writer) now(ctx context.Context, q interface {
 	return ms, nil
 }
 
-// needChangeLog refuses op on a writer configured without a change log.
-func (w *Writer) needChangeLog(op string) error {
+// ErrNoFence refuses a flush or an init of a writer configured without the
+// promotion fence its marks check (Config.Fence).
+var ErrNoFence = errors.New("a V2 writer that marks change_log entries needs the EAV-to-bound promotion fence (Config.Fence)")
+
+// needMarks refuses op, which marks change_log entries, on a writer
+// configured without a change log or without the fence the marks check.
+func (w *Writer) needMarks(op string) error {
 	if w.cfg.ChangeLog == "" {
 		return fmt.Errorf("a V2 %s needs the change_log table name", op)
+	}
+	if w.cfg.Fence == nil {
+		return fmt.Errorf("a V2 %s: %w", op, ErrNoFence)
 	}
 	return nil
 }

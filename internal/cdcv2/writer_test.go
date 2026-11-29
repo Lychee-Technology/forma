@@ -183,3 +183,28 @@ func TestAWriterWithoutAChangeLogOnlyCompacts(t *testing.T) {
 	_, err = w.ResumeInit(context.Background(), &UnresolvedError{Kind: publication.KindInit})
 	require.ErrorContains(t, err, "change_log")
 }
+
+// TestAWriterWithoutAFenceMarksNothing: every transaction that marks
+// change_log entries checks the EAV-to-bound promotion fence first
+// (Config.Fence, #742), so a writer configured without one refuses to
+// flush, init or resume an init before any statement, rather than consume
+// entries a promotion's backfill queued unchecked (R3-F1).
+func TestAWriterWithoutAFenceMarksNothing(t *testing.T) {
+	store := &manifestv2.FSStore{Dir: t.TempDir()}
+	cache, err := manifestv2.NewCache(store, 4)
+	require.NoError(t, err)
+	db, err := sql.Open("pgx", "postgres://nobody@127.0.0.1:1/none")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	w, err := New(Config{DB: db, Store: store, Cache: cache, EntityMain: "entity_main", ChangeLog: "change_log"})
+	require.NoError(t, err)
+	_, err = w.Flush(context.Background(), 1, 0, nil)
+	require.ErrorIs(t, err, ErrNoFence)
+	_, err = w.Init(context.Background(), 1, 0, nil)
+	require.ErrorIs(t, err, ErrNoFence)
+	_, err = w.ResumeInit(context.Background(), &UnresolvedError{Kind: publication.KindInit})
+	require.ErrorIs(t, err, ErrNoFence)
+	n, err := w.mark(context.Background(), nil, 1, []Entry{{}}, 1)
+	require.ErrorIs(t, err, ErrNoFence)
+	require.Zero(t, n)
+}

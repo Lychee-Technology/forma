@@ -28,7 +28,7 @@ func TestNewSchemaFlushContextWiresTheWriter(t *testing.T) {
 	db := &sql.DB{}
 	store := &manifestv2.FSStore{Dir: t.TempDir()}
 
-	flushCtx, err := newSchemaFlushContext(context.Background(), flushContextParams{cfg: CDCConfig{S3Bucket: "b", RegistryEpochs: noEpochs}, db: db, store: store, logger: zap.NewNop()})
+	flushCtx, err := newSchemaFlushContext(context.Background(), flushContextParams{cfg: CDCConfig{S3Bucket: "b", RegistryEpochs: noEpochs, SchemaRegistryTable: "schema_registry"}, db: db, store: store, logger: zap.NewNop()})
 	require.NoError(t, err)
 	require.NotNil(t, flushCtx.writer)
 	require.Same(t, store, flushCtx.store)
@@ -36,12 +36,24 @@ func TestNewSchemaFlushContextWiresTheWriter(t *testing.T) {
 	require.IsType(t, advisorySchemaLocker{}, flushCtx.locker)
 
 	custom, err := newSchemaFlushContext(context.Background(), flushContextParams{
-		cfg: CDCConfig{ChangeLogTable: "custom_log", Engine: forma.EngineAuroraDSQL, RegistryEpochs: noEpochs}, db: db, store: store,
+		cfg: CDCConfig{ChangeLogTable: "custom_log", Engine: forma.EngineAuroraDSQL, RegistryEpochs: noEpochs,
+			SchemaRegistryTable: "schema_registry"}, db: db, store: store,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "custom_log", custom.tableName)
 	require.IsType(t, &leaseSchemaLocker{}, custom.locker)
 	require.NotNil(t, custom.logger, "a nil logger falls back to a no-op one")
+}
+
+// A flush context whose run cannot name the table its schemas' promotion
+// state lives beside is refused before any schema is touched (R3-F1): its
+// marks could not check whether a promotion is being backfilled.
+func TestNewSchemaFlushContextRefusesARunWithoutItsPromotionFence(t *testing.T) {
+	store := &manifestv2.FSStore{Dir: t.TempDir()}
+	_, err := newSchemaFlushContext(context.Background(), flushContextParams{
+		cfg: CDCConfig{S3Bucket: "b", RegistryEpochs: noEpochs}, db: &sql.DB{}, store: store,
+	})
+	require.ErrorIs(t, err, ErrSchemaRegistryTableRequired)
 }
 
 // A flush context without a store, or with a batch a PostgreSQL mark cannot

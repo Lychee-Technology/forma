@@ -66,7 +66,7 @@ type FlushReport struct {
 // at most Config.Restarts times; the generations committed before stay.
 func (w *Writer) Flush(ctx context.Context, schemaID int16, pin int64, st DeltaStager) (FlushReport, error) {
 	var rep FlushReport
-	if err := w.needChangeLog("flush"); err != nil {
+	if err := w.needMarks("flush"); err != nil {
 		return rep, err
 	}
 	for {

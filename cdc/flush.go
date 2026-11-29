@@ -67,6 +67,17 @@ var ErrBatchSizeTooLarge = internalcdc.ErrBatchSizeTooLarge
 // loading the schema registry the flush is given.
 var ErrRegistryEpochsRequired = internalcdc.ErrRegistryEpochsRequired
 
+// ErrSchemaRegistryTableRequired refuses a flush or an init that cannot name
+// the schema registry table its schemas' EAV-to-bound promotion state lives
+// beside (Config.SchemaRegistryTable, or the table a gated registry was
+// loaded from), before any I/O. Every transaction that marks change_log
+// entries flushed checks that state first, so a run that cannot find it
+// would consume the entries a promotion's backfill queued under the
+// declaration the promotion replaces. A registry that cannot say which
+// generation it loaded flushes a schema only while no promotion of it has
+// activated.
+var ErrSchemaRegistryTableRequired = internalcdc.ErrSchemaRegistryTableRequired
+
 // ReadRegistryEpochs reads every schema's publication epoch on db, for
 // Config.RegistryEpochs. Call it before loading the schema registry a flush
 // is given, and again whenever that registry is loaded again: a flush refuses

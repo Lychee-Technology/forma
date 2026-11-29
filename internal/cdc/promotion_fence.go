@@ -17,10 +17,37 @@ type registryTabler interface {
 	SchemaRegistryTable() string
 }
 
-// errFenceTableRequired refuses a run on a gated registry whose promotion
-// state table it cannot name.
-var errFenceTableRequired = errors.New("CDCConfig.SchemaRegistryTable is required: the run's registry was admitted by the generation gate, " +
-	"so its schemas have a promotion state the run's marks must check")
+// ErrSchemaRegistryTableRequired refuses a CDC run that cannot name the
+// schema registry table its schemas' promotion state lives beside
+// (CDCConfig.SchemaRegistryTable), before any I/O. Every transaction of a
+// run that marks change_log entries flushed checks that state first
+// (#742), and a run that cannot find it cannot tell whether a promotion
+// is being backfilled: it would consume the entries the backfill queued
+// under the declaration the promotion replaces.
+var ErrSchemaRegistryTableRequired = errors.New("CDCConfig.SchemaRegistryTable is required: the run's marks check the EAV-to-bound " +
+	"promotion state that lives beside the schema registry table")
+
+// fenceTable answers the schema registry table whose promotion state the
+// run's marks check: cfg's, or else the one the run's registry was gated
+// against. It refuses a run that names neither, and one whose registry was
+// gated against another table than cfg names.
+func fenceTable(cfg CDCConfig, registry forma.SchemaRegistry) (string, error) {
+	table := cfg.SchemaRegistryTable
+	if r, ok := registry.(registryTabler); ok {
+		gated := r.SchemaRegistryTable()
+		switch {
+		case table == "":
+			table = gated
+		case gated != "" && gated != table:
+			return "", fmt.Errorf("CDCConfig.SchemaRegistryTable names %s, but the run's registry was gated against %s: %w",
+				table, gated, ErrSchemaRegistryTableRequired)
+		}
+	}
+	if table == "" {
+		return "", fmt.Errorf("name it, or give the run a registry gated against it: %w", ErrSchemaRegistryTableRequired)
+	}
+	return table, nil
+}
 
 // promotionFence answers the check every transaction of the run that marks
 // change_log entries makes first (cdcv2.Config.Fence, #742). While an
@@ -28,27 +55,22 @@ var errFenceTableRequired = errors.New("CDCConfig.SchemaRegistryTable is require
 // so the rows the backfill queued stay dirty until the promoted declaration
 // is active and are exported under it. Once a promotion activated a
 // generation after the one the run loaded, they are refused too, so a run
-// that kept going across the apply never consumes them. The generation the
-// run loaded is the registry's (schemaledger.Tracker). A registry that
-// cannot say it is refused once a promotion raised the schema's floor. A
-// run whose registry has no ledger, and that names no registry table, has
-// no promotion to check and gets nil.
+// that kept going across the apply never consumes them.
+//
+// It never answers a run without a fence: a run that cannot name the state
+// table is refused (fenceTable), and a state table that does not exist
+// fails each check. The generation the run loaded is the registry's
+// (schemaledger.Tracker). A registry that cannot say it is refused once a
+// promotion raised the schema's writer floor, so a caller-supplied registry
+// flushes a schema only while no promotion of it has activated or is being
+// backfilled (R3-F1).
 func promotionFence(cfg CDCConfig, registry forma.SchemaRegistry) (func(context.Context, *sql.Tx, int16) error, error) {
-	table := cfg.SchemaRegistryTable
-	if table == "" {
-		if r, ok := registry.(registryTabler); ok {
-			table = r.SchemaRegistryTable()
-		}
-	}
-	tracker, tracked := registry.(schemaledger.Tracker)
-	if table == "" {
-		if tracked {
-			return nil, errFenceTableRequired
-		}
-		return nil, nil
+	table, err := fenceTable(cfg, registry)
+	if err != nil {
+		return nil, err
 	}
 	var loaded func(int16) (int64, bool)
-	if tracked {
+	if tracker, ok := registry.(schemaledger.Tracker); ok {
 		loaded = tracker.LoadedGeneration
 	}
 	fence := promotionstate.NewFence(cfg.Engine, table, loaded)
@@ -64,7 +86,7 @@ func promotionFence(cfg CDCConfig, registry forma.SchemaRegistry) (func(context.
 // work.
 func (c *schemaFlushContext) fenced(ctx context.Context, schemaID int16) (string, error) {
 	if c.fence == nil {
-		return "", nil
+		return "", fmt.Errorf("read the promotion fence of schema %d: %w", schemaID, ErrSchemaRegistryTableRequired)
 	}
 	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

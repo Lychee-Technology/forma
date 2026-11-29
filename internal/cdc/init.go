@@ -85,6 +85,11 @@ type initRunContext struct {
 // snapshot would read no row.
 func normalizeInitOptions(opts InitOptions) InitOptions {
 	opts.Config = opts.Config.WithDefaults()
+	// The table the run lists its schemas in is the one their promotion
+	// state lives beside (promotionFence).
+	if opts.Config.SchemaRegistryTable == "" {
+		opts.Config.SchemaRegistryTable = opts.SchemaRegistryTable
+	}
 	if opts.Logger == nil {
 		opts.Logger = zap.NewNop()
 	}
@@ -168,6 +173,13 @@ func RunInit(ctx context.Context, opts InitOptions) (InitSummary, error) {
 		return InitSummary{}, fmt.Errorf("cdc init configuration: %w", err)
 	}
 	if _, err := runEpochs(opts.Config); err != nil {
+		return InitSummary{}, fmt.Errorf("cdc init configuration: %w", err)
+	}
+	if opts.SchemaRegistryTable != "" && opts.SchemaRegistryTable != opts.Config.SchemaRegistryTable {
+		return InitSummary{}, fmt.Errorf("cdc init configuration: InitOptions.SchemaRegistryTable names %s, but Config.SchemaRegistryTable "+
+			"names %s: %w", opts.SchemaRegistryTable, opts.Config.SchemaRegistryTable, ErrSchemaRegistryTableRequired)
+	}
+	if _, err := fenceTable(opts.Config, opts.SchemaRegistry); err != nil {
 		return InitSummary{}, fmt.Errorf("cdc init configuration: %w", err)
 	}
 
