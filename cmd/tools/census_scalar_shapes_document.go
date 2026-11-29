@@ -25,24 +25,26 @@ func newCensusDocument(schema forma.JSONSchema) censusDocument {
 	return doc
 }
 
-// unionAncestorOf returns the first of ancestors that may be an object as
-// well as an array, and "" when none may. The registry counts an ancestor
-// an array of objects when it has items (arrayAncestorsOf), whatever its
-// type, so one declared with no type, or with a list of types that includes
-// "object", stores the object branch's records one index short.
-// ["array", "null"] has no object branch. Where the raw document does not
-// say (a $ref the census does not follow), the ancestor may be a union.
-func (d censusDocument) unionAncestorOf(ancestors []string) string {
+// unionAncestorsOf returns every one of ancestors that may be an object as
+// well as an array, in their order, and nil when none may. The registry
+// counts an ancestor an array of objects when it has items
+// (arrayAncestorsOf), whatever its type, so one declared with no type, or
+// with a list of types that includes "object", stores the object branch's
+// records one index short. ["array", "null"] has no object branch. Where
+// the raw document does not say (a $ref the census does not follow), the
+// ancestor may be a union.
+func (d censusDocument) unionAncestorsOf(ancestors []string) []string {
+	var unions []string
 	for _, ancestor := range ancestors {
 		if prop := propertyAt(ancestor, d.properties); prop != nil && prop.Type == "array" {
 			continue
 		}
 		types, ok := d.rawTypesAt(ancestor)
 		if !ok || len(types) == 0 || slices.Contains(types, "object") {
-			return ancestor
+			unions = append(unions, ancestor)
 		}
 	}
-	return ""
+	return unions
 }
 
 // rawTypesAt returns the "type" the raw document declares at a dotted

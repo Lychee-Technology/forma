@@ -1052,16 +1052,27 @@ are reported as **unknown**, separately, and are not counted as anomalies:
   (`#705`, `#937`; the reason names the attributes the document does not
   resolve). A top-level attribute has no ancestor either way, so its depth is
   still known;
-- records at exactly the allowed depth under an ancestor that may be an object
-  as well as an array (a `type` list including `"object"`, no `type`, or a
-  `$ref` the census does not follow, `#923`): in the object branch the same
-  record is an element under the scalar. `["array", "null"]` has no object
-  branch and is not ambiguous. Records past the allowed depth are still
-  verified anomalies.
+- records of an attribute under ancestors that may be an object as well as an
+  array (a `type` list including `"object"`, no `type`, or a `$ref` the census
+  does not follow, `#923`). Each such union in its object branch stores one
+  index fewer, so with `k` of them over `n` ancestors a legitimate record holds
+  between `n - k` and `n` indices, and a record at any depth from `n - k + 1`
+  to `n` may be an element under the scalar or a legitimate value: all those
+  depths are unknown. With two unions, a record at depth 1 is unknown though
+  `n` is 2. `["array", "null"]` has no object branch and is not ambiguous.
+  Records past `n` are still verified anomalies.
+
+The report names every such attribute, with its unknown depths and the reason,
+in its own list ahead of the counts, whether or not it holds any record, so an
+unresolved attribute with no indexed record is still identified. Such an
+attribute alone does not make the census exit 2; only a record does.
 
 Example output:
 
 ```text
+Attributes whose ancestry the metadata cannot resolve (listed whether or not they hold records): 1
+- schema=visit schema_id=101 attribute=contact.name attr_id=2 storage=eav allowed_depth=unknown unknown_depths=all
+    reason: the registry did not derive schema visit's array ancestry: its document does not resolve contact.name
 Verified anomalies: 3 record(s) under 2 attribute(s)
 - schema=order schema_id=100 attribute=items.sku attr_id=4 storage=eav allowed_depth=1 records=1 rows=1 depths=2:1
     example: row_id=eff6e4b8-36ca-4a45-a08a-516e88f20923 array_indices="0,0" value_in=value_text

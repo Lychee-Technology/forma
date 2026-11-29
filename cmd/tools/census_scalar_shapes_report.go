@@ -22,6 +22,7 @@ func printCensusReport(out io.Writer, opts scalarShapeCensusOptions, index censu
 	fmt.Fprintln(out, ")")
 	fmt.Fprintf(out, "Attributes: %d scalar (%d with a known index depth, %d unknown); %d list attribute(s) not censused\n",
 		index.scalarCount, index.knownCount, index.scalarCount-index.knownCount, index.listCount)
+	printUnresolvedAttributes(out, index.unresolved)
 	fmt.Fprintf(out, "EAV records with array indices: %d examined: %d at a depth their attribute allows, %d verified anomalous, %d unknown, %d under list attributes, %d outside the census (unregistered schema, retired or unknown attribute)\n",
 		result.examined, result.allowed, result.anomalies.records, result.unknown.records, result.underLists, result.outside)
 
@@ -29,6 +30,30 @@ func printCensusReport(out io.Writer, opts scalarShapeCensusOptions, index censu
 	printCensusFindings(out, result.findings, verdictAnomaly)
 	fmt.Fprintf(out, "Unknown (the metadata cannot resolve the attribute's ancestry; not counted as anomalies): %s\n", tallyLine(result.unknown))
 	printCensusFindings(out, result.findings, verdictUnknown)
+}
+
+// printUnresolvedAttributes names every attribute with a depth the
+// metadata cannot place, whether or not any record is stored at it, so an
+// attribute with no indexed record is still identified.
+func printUnresolvedAttributes(out io.Writer, attrs []censusAttr) {
+	if len(attrs) == 0 {
+		fmt.Fprintln(out, "Attributes whose ancestry the metadata cannot resolve: none")
+		return
+	}
+	fmt.Fprintf(out, "Attributes whose ancestry the metadata cannot resolve (listed whether or not they hold records): %d\n", len(attrs))
+	for _, a := range attrs {
+		fmt.Fprintf(out, "- schema=%s schema_id=%d attribute=%s attr_id=%d storage=%s allowed_depth=%s unknown_depths=%s\n",
+			a.schema, a.schemaID, a.name, a.attrID, a.storage, allowedDepth(a), a.unknownDepths())
+		fmt.Fprintf(out, "    reason: %s\n", a.reason())
+	}
+}
+
+// allowedDepth renders the most indices the attribute's ancestry allows.
+func allowedDepth(a censusAttr) string {
+	if a.allowed < 0 {
+		return "unknown"
+	}
+	return fmt.Sprint(a.allowed)
 }
 
 func tallyLine(t censusTally) string {
@@ -44,12 +69,8 @@ func printCensusFindings(out io.Writer, findings []*censusFinding, verdict censu
 			continue
 		}
 		a := f.attr
-		allowed := "unknown"
-		if a.allowed >= 0 {
-			allowed = fmt.Sprint(a.allowed)
-		}
 		fmt.Fprintf(out, "- schema=%s schema_id=%d attribute=%s attr_id=%d storage=%s allowed_depth=%s records=%d rows=%d depths=%s\n",
-			a.schema, a.schemaID, a.name, a.attrID, a.storage, allowed, f.records, f.rows, depthHistogram(f))
+			a.schema, a.schemaID, a.name, a.attrID, a.storage, allowedDepth(a), f.records, f.rows, depthHistogram(f))
 		if verdict == verdictUnknown {
 			fmt.Fprintf(out, "    reason: %s\n", a.reason())
 		}
