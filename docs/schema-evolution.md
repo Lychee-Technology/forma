@@ -189,8 +189,9 @@ Naming a list attribute replaces every element, so it repairs an invalid
 element (`TestUnrelatedUpdateOverEAVIntegerImageFails`,
 `TestUpdateNamingEAVIntegerImageRepairsIt`; on PostgreSQL,
 `TestEAVIntegerImageReadRefusalAndRepair` checks `value_numeric`, the row
-version and `change_log` after the failed update, and
-`TestEAVIntegerRetainedRecordRefusalAndRepair` covers a kept record).
+version and `change_log` after the failed update). A record a column-bound
+attribute kept is no read's value since #742, so it fails neither a read nor
+an update, and an update removes it (`TestEAVIntegerRetainedRecordIsNoReadsValue`).
 
 The federated route reads an EAV-only value at its storage width, DOUBLE
 (#384), and decodes it with the same check, so it refuses the row too, unlike

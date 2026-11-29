@@ -205,12 +205,14 @@ func seedEAVIntegerRow(t *testing.T, baseURL, label string) uuid.UUID {
 	return uuid.MustParse(decodeCreatedRowID(t, body))
 }
 
-// TestEAVIntegerRetainedRecordRefusalAndRepair: an eav_data row a
-// column-bound integer kept from before an EAV-to-bound promotion is decoded
-// under the declared type with the column, so an image the type cannot hold
-// is refused, reported by the census without a column, and repaired by an
-// update naming the attribute.
-func TestEAVIntegerRetainedRecordRefusalAndRepair(t *testing.T) {
+// TestEAVIntegerRetainedRecordIsNoReadsValue: an eav_data row a
+// column-bound integer kept from before an EAV-to-bound promotion is no
+// read's value (#742). The OLTP read answers the column, so an image the
+// declared type cannot hold there fails no read and no unrelated update, and
+// the update's EAV replace removes the record. baseline-schema's census
+// still reports the image, without a column, until the record is gone,
+// since a backfill would move it into the column.
+func TestEAVIntegerRetainedRecordIsNoReadsValue(t *testing.T) {
 	env := NewEnv(t, SharedCluster(t), WithSchemaDir(writeSimpleSchemaDir(t, eavIntegerProps, eavIntegerAttrs)))
 	ctx := context.Background()
 	schema := DefaultSchemaFixtures()[0]
@@ -226,27 +228,24 @@ func TestEAVIntegerRetainedRecordRefusalAndRepair(t *testing.T) {
 	if f.RowID != rowID || f.AttrName != "cnt" || f.Column != "" || f.StoredValue != "1001.5" {
 		t.Fatalf("retained finding = %+v", f)
 	}
-	tc := eavIntegerCase{attr: "cnt", attrID: 5, declared: forma.ValueTypeInteger, stored: "1001.5"}
-	_, err := env.EntityManager().Get(ctx, &forma.QueryRequest{SchemaName: schema.Name, RowID: &rowID})
-	if err == nil || !strings.Contains(err.Error(), "stored integer image 1001.5 in value_numeric does not fit declared type integer") {
-		t.Fatalf("OLTP read of the retained record = %v, want the refusal", err)
-	}
-	before := readEAVIntegerState(ctx, t, env, schema.ID, rowID, tc.attrID, "")
-	if status, body := putWide(t, srv.URL, schema.Name, rowID, `{"name":"unrelated"}`); status < http.StatusInternalServerError {
-		t.Fatalf("PUT name: status %d body %s, want a server error", status, body)
-	}
-	if after := readEAVIntegerState(ctx, t, env, schema.ID, rowID, tc.attrID, ""); after != before {
-		t.Fatalf("the failed PUT changed the stored state from %+v to %+v", before, after)
-	}
-	if status, body := putWide(t, srv.URL, schema.Name, rowID, `{"cnt":5}`); status != http.StatusOK {
-		t.Fatalf("PUT cnt: status %d body %s", status, body)
-	}
 	got, err := env.EntityManager().Get(ctx, &forma.QueryRequest{SchemaName: schema.Name, RowID: &rowID})
-	if err != nil || got.Attributes["cnt"] != int32(5) || got.Attributes["qty"] != int32(1) {
-		t.Fatalf("repaired row = %v, %v", got, err)
+	if err != nil || got.Attributes["cnt"] != int32(1) {
+		t.Fatalf("OLTP read over the retained record = %v, %v; want the column's 1", got, err)
+	}
+	if status, body := putWide(t, srv.URL, schema.Name, rowID, `{"name":"unrelated"}`); status != http.StatusOK {
+		t.Fatalf("PUT name: status %d body %s", status, body)
+	}
+	var left int
+	if err := env.Pool.QueryRow(ctx, "SELECT count(*) FROM "+env.Tables.EAVData+" WHERE schema_id = $1 AND row_id = $2 AND attr_id = 5",
+		schema.ID, rowID).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("the update left %d retained record(s), %v", left, err)
+	}
+	got, err = env.EntityManager().Get(ctx, &forma.QueryRequest{SchemaName: schema.Name, RowID: &rowID})
+	if err != nil || got.Attributes["cnt"] != int32(1) || got.Attributes["name"] != "unrelated" {
+		t.Fatalf("updated row = %v, %v", got, err)
 	}
 	if findings := eavIntegerCensus(t, ctx, env, tables); len(findings) != 0 {
-		t.Fatalf("census still reports the repaired row: %+v", findings)
+		t.Fatalf("census still reports the removed record: %+v", findings)
 	}
 }
 
