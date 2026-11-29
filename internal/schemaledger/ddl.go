@@ -11,6 +11,27 @@ import (
 // process starts on it until baseline-schema records one.
 const PointerColumn = "active_generation"
 
+// The promotion fence is three more columns on the schema registry row
+// (#742), so every step of an EAV-to-bound promotion and every apply is one
+// conditional write of the row that names the schema's active generation:
+//
+//   - FrozenAtColumn is set, in epoch milliseconds on the database clock,
+//     while apply-promotion backfills the schema: no writer writes it, and
+//     apply-schema records nothing for it;
+//   - FreezeSeqColumn counts the schema's freezes, and each run that freezes
+//     or takes a freeze over gets the next number, so a step of an earlier
+//     run no longer matches the row;
+//   - WriterFloorColumn is the generation the last promotion activated: a
+//     process that loaded an earlier one stores the attribute in eav_data,
+//     where no route reads it any more, so its writes are refused.
+//
+// All three are NULL on a schema no promotion has touched.
+const (
+	FrozenAtColumn    = "frozen_at"
+	FreezeSeqColumn   = "freeze_seq"
+	WriterFloorColumn = "writer_floor"
+)
+
 // Table suffixes name the two ledger tables after the schema registry table,
 // so a deployment that names its registry table names them too.
 const (
@@ -41,6 +62,10 @@ func TablesFor(registry string) Tables {
 const (
 	pointerDDL = `ALTER TABLE %s ADD COLUMN IF NOT EXISTS ` + PointerColumn + ` BIGINT`
 
+	// fenceColumnDDL adds one fence column. Each is nullable with no default,
+	// the one ADD COLUMN form Aurora DSQL documents.
+	fenceColumnDDL = `ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s BIGINT`
+
 	generationDDL = `CREATE TABLE IF NOT EXISTS %s (
 		schema_id    SMALLINT NOT NULL,
 		generation   BIGINT   NOT NULL,
@@ -65,16 +90,32 @@ const (
 	)`
 )
 
+// FenceColumns lists the promotion fence's columns in the order
+// FenceStatements adds them.
+var FenceColumns = []string{FrozenAtColumn, FreezeSeqColumn, WriterFloorColumn}
+
 // Statements answers the ledger's DDL for a schema registry table that
-// already exists: the pointer column, which an upgrade adds to an existing
-// registry, and the two ledger tables. It is the one source init-db and the
-// e2e harnesses create the ledger from. Each is one statement with no
-// secondary index.
+// already exists: the pointer column and the fence columns, which an upgrade
+// adds to an existing registry, and the two ledger tables. It is the one
+// source init-db and the e2e harnesses create the ledger from. Each is one
+// statement with no secondary index.
 func Statements(registry string) []string {
 	t := TablesFor(registry)
-	return []string{
-		fmt.Sprintf(pointerDDL, t.Registry),
+	stmts := []string{fmt.Sprintf(pointerDDL, t.Registry)}
+	stmts = append(stmts, FenceStatements(registry)...)
+	return append(stmts,
 		fmt.Sprintf(generationDDL, t.Generation),
 		fmt.Sprintf(attributeDDL, t.Attribute),
+	)
+}
+
+// FenceStatements answers the DDL of the promotion fence alone, one
+// statement per column of FenceColumns.
+func FenceStatements(registry string) []string {
+	t := TablesFor(registry)
+	stmts := make([]string, 0, len(FenceColumns))
+	for _, column := range FenceColumns {
+		stmts = append(stmts, fmt.Sprintf(fenceColumnDDL, t.Registry, column))
 	}
+	return stmts
 }

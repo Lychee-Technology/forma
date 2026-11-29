@@ -13,31 +13,42 @@ import (
 )
 
 // ledgerDDL is init-db's schema generation ledger (#733): the registry's
-// active-generation column, which ADD COLUMN IF NOT EXISTS adds to a registry
-// created before it, and the two ledger tables. The text comes from
+// active-generation column and promotion fence columns, which ADD COLUMN IF
+// NOT EXISTS adds to a registry created before them, and the two ledger
+// tables. The text comes from
 // schemaledger.Statements, the one source the e2e harnesses use too. It runs
 // after the core tables, since it alters the registry table.
 func ledgerDDL(opts initDBOptions) []tableDDL {
 	stmts := schemaledger.Statements(opts.schemaTable)
 	generation := sqlutil.SuffixedIdentifier(opts.schemaTable, schemaledger.GenerationTableSuffix)
 	attribute := sqlutil.SuffixedIdentifier(opts.schemaTable, schemaledger.AttributeTableSuffix)
-	return []tableDDL{
-		{
-			statement: stmts[0],
-			announce:  fmt.Sprintf("Ensured active generation column: %s.%s\n", opts.schemaTable, schemaledger.PointerColumn),
-			failure:   "ensure active generation column",
-		},
-		{
-			statement: stmts[1],
+	ddl := []tableDDL{{
+		statement: stmts[0],
+		announce:  fmt.Sprintf("Ensured active generation column: %s.%s\n", opts.schemaTable, schemaledger.PointerColumn),
+		failure:   "ensure active generation column",
+	}}
+	// The promotion fence (#742): three more nullable columns on the
+	// registry, which ADD COLUMN IF NOT EXISTS adds to an existing one.
+	for i, column := range schemaledger.FenceColumns {
+		ddl = append(ddl, tableDDL{
+			statement: stmts[1+i],
+			announce:  fmt.Sprintf("Ensured promotion fence column: %s.%s\n", opts.schemaTable, column),
+			failure:   "ensure promotion fence column " + column,
+		})
+	}
+	tables := stmts[1+len(schemaledger.FenceColumns):]
+	return append(ddl,
+		tableDDL{
+			statement: tables[0],
 			announce:  fmt.Sprintf("Created schema generation table: %s\n", generation),
 			failure:   "ensure schema generation table",
 		},
-		{
-			statement: stmts[2],
+		tableDDL{
+			statement: tables[1],
 			announce:  fmt.Sprintf("Created schema generation attribute table: %s\n", attribute),
 			failure:   "ensure schema generation attribute table",
 		},
-	}
+	)
 }
 
 // recordFirstGeneration records generation 1 of a schema registerSchemas has

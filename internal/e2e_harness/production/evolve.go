@@ -2,9 +2,17 @@ package production
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal"
+	"github.com/lychee-technology/forma/internal/model"
+	"github.com/lychee-technology/forma/internal/promotion"
+	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/schemaledger/ledgertest"
 	"github.com/lychee-technology/forma/internal/schemameta"
 )
@@ -23,11 +31,15 @@ import (
 // differently-shaped parquet generation, which is exactly the
 // cross-generation state schema-evolution tests need.
 //
-// The new declaration is recorded as the next generation first, as
-// apply-schema would record it before the restart (#733); a change the D2
-// rules refuse fails here.
+// The new declaration is recorded as the next generation first, as an
+// operator would record it before the restart (#733): a schema whose
+// declaration only binds EAV-only attributes to main columns through
+// apply-promotion, which backfills the columns under a freeze (#742), and
+// every other schema through apply-schema. A change the D2 rules refuse fails
+// here, and so does a declaration that promotes and changes something else
+// at once, as both tools refuse it.
 func (e *Env) EvolveSchema(ctx context.Context, newSchemaDir string) error {
-	return e.evolveSchema(ctx, newSchemaDir, ledgertest.Apply)
+	return e.evolveSchema(ctx, newSchemaDir, e.applyDeclarations)
 }
 
 // ForceEvolveSchema is EvolveSchema without the D2 rules. It models a
@@ -66,4 +78,80 @@ func (e *Env) evolveSchema(ctx context.Context, newSchemaDir string, record reco
 	e.routedManagers = nil
 	e.postgresManager = nil
 	return nil
+}
+
+// applyDeclarations records schemaDir as an operator does: apply-promotion
+// for each registered schema whose declaration differs from its active
+// generation by promotions alone, then apply-schema for the rest. A promoted
+// schema is unchanged by then, so apply-schema records nothing for it.
+func (e *Env) applyDeclarations(ctx context.Context, pool *pgxpool.Pool, registry, schemaDir string) error {
+	rows, err := pool.Query(ctx, fmt.Sprintf("SELECT schema_name, schema_id FROM %s ORDER BY schema_id", schemaledger.TablesFor(registry).Registry))
+	if err != nil {
+		return fmt.Errorf("read the schemas registered in %s: %w", registry, err)
+	}
+	type registered struct {
+		name string
+		id   int16
+	}
+	var schemas []registered
+	for rows.Next() {
+		var s registered
+		if err := rows.Scan(&s.name, &s.id); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan the schemas registered in %s: %w", registry, err)
+		}
+		schemas = append(schemas, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read the schemas registered in %s: %w", registry, err)
+	}
+	for _, s := range schemas {
+		if err := e.promoteSchema(ctx, pool, registry, schemaDir, s.name, s.id); err != nil {
+			return err
+		}
+	}
+	return ledgertest.Apply(ctx, pool, registry, schemaDir)
+}
+
+// promoteSchema runs apply-promotion on one schema when its declaration in
+// schemaDir is one apply-promotion records, and nothing otherwise.
+func (e *Env) promoteSchema(ctx context.Context, pool *pgxpool.Pool, registry, schemaDir, name string, id int16) error {
+	decl, _, err := schemameta.ReadDeclaration(schemaDir, name, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the declaration of schema %s: %w", name, err)
+	}
+	// A schema with no generation is ledgertest.Apply's to seed.
+	if _, baselined, err := schemaledger.ReadPointer(ctx, pool, registry, id); err != nil || !baselined {
+		return err
+	}
+	plan, err := promotion.Plan(ctx, pool, registry, decl)
+	if err != nil {
+		return err
+	}
+	if promotion.Promotable(plan) != nil {
+		return nil
+	}
+	var report strings.Builder
+	if err := promotion.Apply(ctx, pool, e.PromotionOptions(&report), plan); err != nil {
+		return fmt.Errorf("apply-promotion of schema %s: %w\n%s", name, err, report.String())
+	}
+	e.T.Logf("apply-promotion of schema %s:\n%s", name, report.String())
+	return nil
+}
+
+// PromotionOptions is the Env's deployment as apply-promotion and
+// repair-retained address it: its tables, the PostgreSQL engine its writers
+// run, and a small page so a fixture spans several transactions.
+func (e *Env) PromotionOptions(out *strings.Builder) promotion.Options {
+	return promotion.Options{
+		Registry: e.Tables.SchemaRegistry,
+		Tables:   model.StorageTables{EntityMain: e.Tables.EntityMain, EAVData: e.Tables.EAVData, ChangeLog: e.Tables.ChangeLog},
+		Engine:   forma.EnginePostgreSQL,
+		PageSize: min(4, internal.MaxRetainedPageRows),
+		Out:      out,
+	}
 }

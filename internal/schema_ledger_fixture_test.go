@@ -32,3 +32,12 @@ func applySchemaLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool, re
 	t.Helper()
 	require.NoError(t, ledgertest.Apply(ctx, pool, registry, dir))
 }
+
+// forceSchemaLedger records the declaration in dir as the next generation
+// without the type rules, as a release that did not judge the change
+// recorded it: a binding of an EAV-only attribute with no backfill, which
+// apply-schema refuses since #742.
+func forceSchemaLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool, registry, dir string) {
+	t.Helper()
+	require.NoError(t, ledgertest.Force(ctx, pool, registry, dir))
+}

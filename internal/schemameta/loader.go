@@ -54,6 +54,22 @@ type MetadataCache struct {
 	// the read/write path consults it; RetiredAttributeIDs is its only reader,
 	// and exists for validation tooling alone (#341).
 	retiredAttrIDs map[int16]map[int16]string
+
+	// loadedGenerations is the generation of each schema the gate admitted
+	// the cache's declaration as (schemaledger.Gate), and nil for a cache no
+	// gate admitted. The repository's promotion fence reads it on every
+	// write (#742).
+	loadedGenerations map[int16]int64
+}
+
+// LoadedGeneration answers the generation of schemaID the generation gate
+// admitted this cache's declaration as, and false for a schema it did not
+// admit or a cache loaded without the gate.
+func (mc *MetadataCache) LoadedGeneration(schemaID int16) (int64, bool) {
+	mc.mu.RLock()
+	defer mc.mu.RUnlock()
+	generation, ok := mc.loadedGenerations[schemaID]
+	return generation, ok
 }
 
 // NewMetadataCache creates a new metadata cache
@@ -299,9 +315,13 @@ func (ml *MetadataLoader) LoadMetadata(ctx context.Context) (*MetadataCache, err
 	if ml.controlPlane {
 		return cache, nil
 	}
-	if _, err := schemaledger.Gate(ctx, ml.pool, ml.schemaTableName, decls); err != nil {
+	loaded, err := schemaledger.Gate(ctx, ml.pool, ml.schemaTableName, decls)
+	if err != nil {
 		return nil, fmt.Errorf("schema directory %s: %w", ml.schemaDirectory, err)
 	}
+	cache.mu.Lock()
+	cache.loadedGenerations = loaded
+	cache.mu.Unlock()
 	return cache, nil
 }
 

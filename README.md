@@ -81,8 +81,9 @@ a time (search spans several), and offset pagination is capped at a configurable
   ([`x-forma-unique-keys`](docs/unique-keys.md)).
 - **Schema evolution without DDL.** Adding, removing and renaming attributes, safe
   widenings, and promoting an EAV attribute to a column are recorded as a new schema
-  generation. Narrowing or cross-type changes are refused; explicit data migrations
-  are not implemented yet (#730) ([Schema Evolution](docs/schema-evolution.md)).
+  generation; a promotion backfills the column first (`apply-promotion`). Narrowing or
+  cross-type changes are refused; explicit data migrations are not implemented yet
+  (#730) ([Schema Evolution](docs/schema-evolution.md)).
 - **CRUD, batches and queries.** Create, read, update, delete and atomic batches over
   HTTP or Go; paginated queries with a [condition DSL](docs/condition-dsl.md)
   (comparisons, `in`, `contains`, null tests, `and`/`or`); cross-schema text search.

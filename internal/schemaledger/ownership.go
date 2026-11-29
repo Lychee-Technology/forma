@@ -288,8 +288,15 @@ func (j columnJudge) refusal(e Entry) (ColumnRefusal, bool) {
 	if !ownable(e.Column) {
 		return ColumnRefusal{}, false
 	}
-	if old, ok := j.recorded[e.AttrID]; ok && old.Column == e.Column {
+	old, recorded := j.recorded[e.AttrID]
+	if recorded && old.Column == e.Column {
 		return ColumnRefusal{}, false
+	}
+	if since, ok := j.heldBefore(e); ok && recorded && old.Column == "" {
+		reason := fmt.Sprintf("%[1]s was recorded on main column %[2]s since generation %[3]d and is EAV-only now, so %[2]s may still "+
+			"hold values it wrote there, which nothing reads; a promotion fills a column from eav_data and could not tell them from its own. "+
+			"Promote %[1]s to a main column no attribute has held", e.Name, e.Column, since)
+		return ColumnRefusal{Column: e.Column, Entry: e, Reason: reason}, true
 	}
 	others := j.otherHolders(e)
 	if len(others) == 0 {
@@ -300,6 +307,17 @@ func (j columnJudge) refusal(e Entry) (ColumnRefusal, bool) {
 		"Bind %[3]s to a main column no other attribute has held, or leave it EAV-only",
 		e.Column, strings.Join(others, " and "), e.Name)
 	return ColumnRefusal{Column: e.Column, Entry: e, Reason: reason}, true
+}
+
+// heldBefore answers the first generation that recorded e's attribute on
+// e's column, when one did.
+func (j columnJudge) heldBefore(e Entry) (int64, bool) {
+	for _, holder := range j.held[e.Column] {
+		if holder.AttrID == e.AttrID {
+			return holder.Since, true
+		}
+	}
+	return 0, false
 }
 
 // otherHolders describes every attribute but e that the ledger has recorded

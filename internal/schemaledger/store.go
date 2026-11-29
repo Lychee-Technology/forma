@@ -186,6 +186,12 @@ type Record struct {
 	Entries    []Entry
 	RecordedBy string
 	Warnings   []string
+	// Activates is the freeze an EAV-to-bound promotion backfilled the
+	// schema under (#742), and nil for every other record. Such a record is
+	// written only while that freeze is in force and DrainMillis old, and
+	// lowers it: the generation becomes the schema's writer floor.
+	Activates   *Freeze
+	DrainMillis int64
 }
 
 // Number is the generation the record becomes.
@@ -195,7 +201,10 @@ func (r Record) Number() int64 { return r.From + 1 }
 // the pointer still names rec.From: it answers ErrGenerationConflict when it
 // does not. The pointer moves first, so a concurrent run on PostgreSQL waits
 // on its row lock and then finds the pointer moved; on DSQL the loser fails
-// at commit instead. The caller commits tx.
+// at commit instead. A schema frozen for a promotion (fence.go) takes no
+// record but that promotion's own (rec.Activates): any other answers
+// ErrSchemaFrozen, and the promotion's answers ErrFreezeLost once its freeze
+// is no longer the one in force. The caller commits tx.
 func Write(ctx context.Context, tx Execer, registry string, rec Record) error {
 	t := TablesFor(registry)
 	if err := movePointer(ctx, tx, t, rec); err != nil {
@@ -218,7 +227,11 @@ func Write(ctx context.Context, tx Execer, registry string, rec Record) error {
 }
 
 func movePointer(ctx context.Context, tx Execer, t Tables, rec Record) error {
-	update := fmt.Sprintf("UPDATE %s SET %s = $2 WHERE schema_id = $1 AND %s = $3", t.Registry, PointerColumn, PointerColumn)
+	if rec.Activates != nil {
+		return activatePointer(ctx, tx, t, rec)
+	}
+	update := fmt.Sprintf("UPDATE %s SET %s = $2 WHERE schema_id = $1 AND %s = $3 AND %s IS NULL",
+		t.Registry, PointerColumn, PointerColumn, FrozenAtColumn)
 	args := []any{rec.SchemaID, rec.Number(), rec.From}
 	if rec.From == 0 {
 		update = fmt.Sprintf("UPDATE %s SET %s = $2 WHERE schema_id = $1 AND %s IS NULL", t.Registry, PointerColumn, PointerColumn)
@@ -228,9 +241,35 @@ func movePointer(ctx context.Context, tx Execer, t Tables, rec Record) error {
 	if err != nil {
 		return writeError(err, rec, "move the active pointer to generation")
 	}
-	if tag.RowsAffected() != 1 {
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	if rec.From == 0 {
 		return fmt.Errorf("schema id %d: generation %d expected active generation %s: %w",
 			rec.SchemaID, rec.Number(), fromLabel(rec.From), ErrGenerationConflict)
+	}
+	return fmt.Errorf("generation %d was not recorded: %w", rec.Number(), unmatchedPointer(ctx, tx, t.Registry, rec.SchemaID, rec.From))
+}
+
+// activatePointer moves the pointer for a promotion: in one statement it
+// names the freeze the backfill ran under, lowers it, and makes the new
+// generation the schema's writer floor.
+func activatePointer(ctx context.Context, tx Execer, t Tables, rec Record) error {
+	f := *rec.Activates
+	if f.SchemaID != rec.SchemaID || f.Generation != rec.From {
+		return fmt.Errorf("schema id %d: generation %d names freeze %d of schema id %d generation %d: %w",
+			rec.SchemaID, rec.Number(), f.Seq, f.SchemaID, f.Generation, ErrFreezeLost)
+	}
+	update := fmt.Sprintf(`UPDATE %[1]s SET %[2]s = $2, %[3]s = $2, %[4]s = NULL
+		WHERE schema_id = $1 AND %[2]s = $3 AND %[5]s = $4 AND %[4]s IS NOT NULL AND %[4]s + $5 <= %[6]s`,
+		t.Registry, PointerColumn, WriterFloorColumn, FrozenAtColumn, FreezeSeqColumn, nowMillisSQL)
+	tag, err := tx.Exec(ctx, update, rec.SchemaID, rec.Number(), rec.From, f.Seq, rec.DrainMillis)
+	if err != nil {
+		return writeError(err, rec, "activate the promotion as generation")
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("schema id %d: generation %d was not recorded: freeze %d of generation %d: %w",
+			rec.SchemaID, rec.Number(), f.Seq, f.Generation, ErrFreezeLost)
 	}
 	return nil
 }
