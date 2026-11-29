@@ -18,10 +18,15 @@
 //     ends every transaction within five minutes, so the freeze records how
 //     long such a write can last (DrainFor) and nothing is backfilled or
 //     activated until that has passed (Drained).
-//  2. Backfill, with no writer of the schema left.
+//  2. Backfill, with no writer of the schema left. A pass that leaves every
+//     row mirrored records the freeze it ran under (MarkBackfilled); each
+//     Freeze that raises a lowered fence numbers a new freeze (FreezeSeq).
 //  3. Activate (apply-schema): in the transaction that records the new
-//     generation, after verifying every row against the column, the fence is
-//     lifted and the writer floor set to the new generation. A write whose
+//     generation, after verifying every row against the column under a
+//     freeze a pass completed in (Armed), the fence is lifted and the
+//     writer floor set to the new generation, only while that same freeze
+//     is still in force; a Release, or a Release and a Freeze again, in
+//     between makes the activation fail and the apply roll back. A write whose
 //     snapshot predates the apply sees the freeze; any later one sees the
 //     floor, and a process that loaded an earlier generation refuses to
 //     write until it restarts, which the generation gate admits only on the
@@ -29,6 +34,9 @@
 //
 // Release lifts a freeze without activating anything, for a promotion that is
 // abandoned or must be repaired first; the generation stays as it was.
+//
+// The CDC writer's marks check the same fence (Fence.CheckSQL), so the rows
+// a backfill queued stay dirty until the promoted declaration is active.
 //
 // The fence binds the processes of this release and later. A process of an
 // earlier release checks nothing, so the first promotion after an upgrade

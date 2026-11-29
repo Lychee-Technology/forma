@@ -188,9 +188,10 @@ apply-schema
 
 把 active generation 中仅 EAV 的属性在同一类型下绑定到主表列（EAV-to-bound promotion，#742）同样读取存储的数据：只要该 schema 有任何一行的列
 与该属性的 `eav_data` 记录不一致（列为 NULL、列中是另一个值、行没有记录而列中有值、或记录无法无损写入该列），`apply-schema` 就拒绝，
-列出 schema、属性、列与各类行数，提示运行 `backfill-promotion`。该 schema 的写入栅栏未升起或尚未排空时同样拒绝。判断在记录 generation 的同一事务里、
+列出 schema、属性、列与各类行数，提示运行 `backfill-promotion`。该 schema 的写入栅栏未升起、尚未排空，或在当前这次冻结（freeze）下还没有完成过一次回填时同样拒绝。判断在记录 generation 的同一事务里、
 使用该工具自己的判定进行，读取 `-entity-main-table` 与 `-eav-table`；同一事务里放下栅栏，并把写入下限（writer floor）提高到新 generation，
-此后仍加载旧 generation 的进程在下一次写入时被拒绝。绑定到系统列（system column）的 EAV-to-bound promotion 一律拒绝：系统列保存写入方自己设置的值，
+此后仍加载旧 generation 的进程在下一次写入时被拒绝。放下栅栏的更新只在判定时的那次冻结仍然有效时生效：若判定期间有 `backfill-promotion --release`
+（或释放后又重新冻结）提交，激活失败并回滚。绑定到系统列（system column）的 EAV-to-bound promotion 一律拒绝：系统列保存写入方自己设置的值，
 没有无损的迁移。从已验证（verified）的 generation 记录的新 generation 同样标记为已验证。
 
 主表列不会从一个属性转交给另一个属性（#741）：主表列里存的值不带属性标记，绑定到该列的属性会把其中所有值读成自己的。
@@ -288,7 +289,7 @@ PostgreSQL 路由的过滤与排序、唯一键、CDC 导出）都只从列读�
 不带 `--cleanup` 时（回填）：先升起该 schema 的写入栅栏，并等待栅栏之前开始的写入全部结束：PostgreSQL 上栅栏以排他方式获取每次写入共享持有的
 advisory 锁，因此立即排空；Aurora DSQL 没有 advisory 锁，按其五分钟事务上限等待五分半（数据库时钟）。此后该 schema 的每次写入都被拒绝，
 直到 `apply-schema` 激活提升，或 `backfill-promotion --release` 放下栅栏（不激活任何内容，active generation 保持不变）。然后对 `-schema-dir` 中的声明绑定到主表列、而 active generation 记录为仅 EAV 的每个属性（含已退役属性），
-让该 schema 每一行的列与该属性的 `eav_data` 记录一致：列为 NULL 或是另一个值时写入记录的图像，行没有记录而列中有值时清空该列
+让该 schema 每一行的列与该属性的 `eav_data` 记录一致（所有行一致时，记录本次回填在当前冻结下已完成，`apply-schema` 要求这一记录）：列为 NULL 或是另一个值时写入记录的图像，行没有记录而列中有值时清空该列
 （生效前没有属性绑定到该列，#741 保证账本从未把该列记录给别的属性）。记录本身保留，旧版本的读取方仍可读取。图像由
 `transform.PromotionImage` 计算：按仅 EAV 的读取解码，用写入路径自身的规则存入列，再按列读取读回，读回的值不同即拒绝；
 `value_numeric` 的精确值不等于其 float64 图像时同样拒绝。无法无损写入的记录、同一行的多条记录或数组元素逐行列出并保持不变。
@@ -298,9 +299,11 @@ advisory 锁，因此立即排空；Aurora DSQL 没有 advisory 锁，按其五�
 每页至多 `-batch-size`（默认 500，上限 749：一行是四处改动——guard 行、列写入、`change_log` 条目与记录删除——低于 Aurora DSQL
 每事务 3000 行的限制）行，各自一个事务：先获取每个写入方都会获取的行锁（PostgreSQL 上是该行的 advisory 锁，DSQL 上是 guard 行）再读取，
 因此并发的 `Unset` 或更新先提交、本页读到其结果，不会把已清除的值写回。写入的每一行都推进版本并写入 `change_log`，排入下一次 flush：
-已发布的 parquet 副本未必含有该值（#742 之前的提升从 NULL 列导出，已退役属性的行导出时不含该属性）。
+已发布的 parquet 副本未必含有该值（#742 之前的提升从 NULL 列导出，已退役属性的行导出时不含该属性）。已退役属性的提升在每次回填时
+把持有其记录的每一行都排入 flush（列已一致的行也一样）。栅栏升起期间，CDC 标记 `change_log` 条目已 flush 的事务（flush 的发布、init 的交接）
+一律被拒绝，加载的 generation 低于写入下限的运行也被拒绝，因此这些条目保持未 flush，直到提升生效后按新声明导出；冻结中的 schema 被 flush 跳过。
 
-带 `--cleanup` 时（清理）：对 active generation 绑定的每个属性，删除列中已有的 `eav_data` 记录，保留并列出列中没有的记录
+带 `--cleanup` 时（清理）：对 active generation 绑定的每个属性（含已退役但以后可能以同一绑定重新声明的属性；只能保持退役的共享列属性除外），删除列中已有的 `eav_data` 记录，保留并列出列中没有的记录
 （没有任何路由会读取它们），有保留时以非零状态退出；没有保留时把 active generation 标记为已验证。`--adopt-retained` 先把记录的图像写入为 NULL 的列、
 把该行排入下一次 flush，再删除记录，用于 #742 之前已提升的部署（旧读取在列为 NULL 时读取记录）；列中已是另一个值的行不会被覆盖。
 绑定到系统列的属性的记录一律保留并列出。
@@ -308,6 +311,7 @@ advisory 锁，因此立即排空；Aurora DSQL 没有 advisory 锁，按其五�
 本版本的数据面进程（server、Lambda、`cdc-flush`、`cdc-init`）只在 active generation 已验证（或未绑定任何属性）时启动。init-db 与
 `baseline-schema` 在没有这类记录时标记它们记录的 generation。从旧版本升级：先运行本版本的 init-db（创建 `<schema-table>_promotion_state`），
 保持旧版本运行，运行 `backfill-promotion --cleanup --adopt-retained`（各页获取写入方的行锁，可与旧版本的写入方并行），再启动本版本。
+旧版本的进程不检查栅栏与验证标记：运行修复之前，须把旧版本的每个进程重启一次，使其都运行在已绑定的 active 声明上（工具无法验证这一点）。
 中途失败时 generation 保持未验证，未处理的行仍保留记录与 NULL 列，重新运行即可继续。
 
 栅栏约束本版本及之后的进程；更早版本的进程不检查栅栏，因此升级后的第一次提升须先停止更早版本的全部进程。完整步骤：

@@ -28,17 +28,20 @@
 //     value in the column reads as the attribute. The eav_data records stay,
 //     so a process still on the old declaration keeps reading them.
 //  3. apply-schema records the binding only when the schema is frozen and
-//     drained and Verify finds every row mirrored, in the transaction that
-//     records the generation, and in that transaction lowers the fence and
-//     raises the writer floor to the new generation: a process that loaded
-//     an earlier one refuses to write from then on. A record the promotion
-//     cannot move losslessly (transform.PromotionImage), or more than one
-//     record on a row, holds the apply back until it is repaired.
+//     drained, a backfill pass completed under that freeze, and Verify finds
+//     every row mirrored, in the transaction that records the generation,
+//     and in that transaction lowers the fence and raises the writer floor
+//     to the new generation, provided the freeze is still in force: a
+//     process that loaded an earlier one refuses to write from then on. A
+//     record the promotion cannot move losslessly
+//     (transform.PromotionImage), or more than one record on a row, holds
+//     the apply back until it is repaired.
 //  4. Cleanup, once no process of the old declaration runs. For each
-//     attribute the active generation binds (Bound), delete each eav_data
-//     record the column holds, and list each one it does not. A cleanup that
-//     keeps none marks the active generation verified, which the generation
-//     gate requires of a generation that binds an attribute (#742).
+//     attribute the active generation binds, retired ones it can declare
+//     again included (Bound), delete each eav_data record the column holds,
+//     and list each one it does not. A cleanup that keeps none marks the
+//     active generation verified, which the generation gate requires of a
+//     generation that binds an attribute (#742).
 //
 // Every row a run writes is queued for the next flush (BuildStampStatement):
 // its version advances and change_log gets an entry, so the published

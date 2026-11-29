@@ -437,18 +437,23 @@ records in place.
    declaration binds and the active generation records EAV-only (retired
    included, since #294 preserves a retired attribute's records), it makes the
    column mirror the record on every row of the schema. Every row it writes is
-   queued for the next flush. It refuses to run on a declaration `apply-schema`
+   queued for the next flush, and so is every row holding a record of an
+   attribute the active generation records retired, mirrored or not (see
+   **Tiers**). A pass that leaves every row mirrored records itself complete
+   under the freeze it ran in. It refuses to run on a declaration `apply-schema`
    refuses, so it never touches a column another attribute holds or held
    (#741), nor a system column (see **System columns**). It exits non-zero
    while any row does not mirror, and lists each such row. The fence stays up
    either way. `--dry-run` raises no fence and changes nothing.
 2. `apply-schema` with the same declaration. It refuses the promotion unless
-   the schema's fence is up and drained. In the transaction that records the
-   generation, it judges every row with the backfill's own verdicts
+   the schema's fence is up and drained and a backfill pass completed under
+   that very freeze (`promotionstate.Armed`). In the transaction that records
+   the generation, it judges every row with the backfill's own verdicts
    (`eavpromote.Verify`) and refuses while any row does not mirror, naming the
    schema, attribute, column and the count of each kind. In the same
    transaction it lowers the fence and raises the schema's writer floor to the
-   new generation.
+   new generation, but only while the freeze it judged under is still in force
+   (`promotionstate.Activate`, see **Release**).
 3. Start the new release. The generation gate refuses a process on the
    EAV-only declaration. A process that was already running on it is refused
    at its next write, because it loaded a generation below the floor. A CDC
@@ -458,10 +463,21 @@ records in place.
    deletes each record of a bound attribute whose column holds it. It keeps
    and lists every other record, and exits non-zero while one is kept.
 
-`backfill-promotion --release` lowers the fence without activating anything,
-for a promotion that is abandoned or whose listed rows need a decision first.
-The active generation stays as it was. The columns the backfill wrote are read
-by no process on that generation, and a later backfill writes them again.
+**Release.** `backfill-promotion --release` lowers the fence without activating
+anything, for a promotion that is abandoned or whose listed rows need a
+decision first. The active generation stays as it was. The columns the
+backfill wrote are read by no process on that generation, and a later backfill
+writes them again. Each freeze that raises a lowered fence gets the next
+sequence number (`freeze_seq`), and a backfill pass and an activation each
+name the freeze they ran under. A release that commits while an apply is
+judging its rows therefore makes the activation fail and roll back. So does a
+release followed by a freeze again: a writer may have changed a row the apply
+already judged. On PostgreSQL the release and the activation update the same
+state row, so the later one waits and then re-reads it. On DSQL the later of
+the two commits fails. A release that reaches the row after an activation
+finds the fence down and lowers nothing
+(`TestApplyRollsBackWhenItsFenceIsReleasedDuringIt`,
+`TestReleaseAfterAnActivationWaitsAndLowersNothing`).
 
 | row | backfill, before activation | cleanup, after activation |
 |---|---|---|
@@ -496,7 +512,16 @@ overwritten with the canonical one.
 transaction of this release checks it for each schema it writes before it
 takes its first row lock (`promotionstate.Fence.Check`, run by the
 repository's row locking). The check refuses while the schema is frozen, and
-refuses a process whose loaded generation is below the writer floor.
+refuses a process whose loaded generation is below the writer floor. A process
+that cannot say which generation it loaded is refused once the floor is
+raised. The factory takes each schema's loaded generation from its own
+generation gate (the metadata loader's), whatever `SchemaRegistry` the caller
+supplies. It refuses a registry that serves a schema the gate did not admit, a
+declaration the admitted generation does not contain, or, for a registry that
+tracks its generations, another generation. A caller's own registry is
+therefore fenced like the file registry, and one still on the EAV-only
+declaration does not start once the binding is active
+(`TestPromotionFenceHoldsAManagerOnACallerRegistry_Integration`).
 
 - On PostgreSQL the check holds a shared transaction advisory lock of the
   schema, and the freeze takes it exclusively. The freeze therefore commits
@@ -538,9 +563,20 @@ the next flush. Its version advances as an update's does, and `change_log`
 gets a slot-0 entry at that version. The parquet copy of such a row cannot be
 assumed to hold the value. A promotion recorded before #742 had its rows
 exported from the NULL column. An attribute retired while its rows were
-flushed was not exported at all. Once queued, the dirty set routes the row to
-the hot tier until the flush replaces its copy, and compaction merges the
-replacement over the stale one
+flushed was not exported at all, so the backfill of such an attribute queues
+every row that holds a record of it on every pass, mirrored rows included. A
+pass after a release queues them again. Once queued, the dirty set routes the
+row to the hot tier until the flush replaces its copy, and compaction merges
+the replacement over the stale one. A flush that runs between the backfill and
+the apply must not consume those entries under the declaration that still
+retires the attribute. Every CDC transaction that marks entries flushed (a
+flush's publication, an init's handoff) therefore checks the fence first
+(`cdcv2.Config.Fence`). The marks are refused while the schema is frozen, and
+refused from a run that loaded a generation below the writer floor, even when
+that run's `RequireUnchanged` check passed before the apply. A flush that
+starts while the schema is frozen skips it before staging anything
+(`TestWiredFlushLeavesAFencedSchemasEntriesDirty`,
+`TestPromotionRepublishWorkSurvivesAFlushBeforeTheApply`)
 (`TestPromotionRepairRepublishesARowFlushedFromANullColumn`,
 `TestPromotionBackfillRepublishesARowFlushedWhileItsAttributeWasRetired`). A
 cleanup that only deletes records the column holds changes no read and queues
@@ -568,8 +604,15 @@ starts on a generation that binds an attribute unless that generation is
 marked verified in `<registry>_promotion_state` (`schemaledger.ErrUnverified`).
 init-db and `baseline-schema` mark the generation they record when no such
 record exists. `apply-schema` marks a generation it records from a verified
-one. A deployment upgraded from an earlier release has no mark, so the upgrade
-is:
+one. The mark covers every entry of the generation bound to a column, retired
+ones included (`schemaledger.VerificationScope`). A later generation can
+declare a retired entry again with the same binding, with no promotion and
+under the inherited mark, so its records must have been judged already. Left
+out is a retired entry the ownership rule keeps retired forever: a sharer, or
+one under a sharer's name, whose column may hold another attribute's values
+(`TestUpgradeRepairCoversARetiredBoundAttributeBeforeItIsDeclaredAgain`,
+`TestUpgradeRepairOfARetiredBoundAttributeSurvivesItsReactivation`). A
+deployment upgraded from an earlier release has no mark, so the upgrade is:
 
 1. Run this release's init-db, which creates the promotion state table.
 2. Keep the earlier release running, and run this release's
@@ -588,6 +631,18 @@ A repair that fails midway leaves the generation unverified. The rows it had
 not reached keep their records and NULL columns, so the earlier release still
 reads them, and a re-run continues
 (`TestUpgradeGatesStartupUntilARepairVerifiesTheRetainedRecords`).
+**Limit: earlier-release writers during the repair.** The repair runs while
+the earlier release keeps serving, and an earlier-release process checks
+neither the fence nor the verification mark. A process of it that is still on
+a declaration older than the promotion (one started before that promotion was
+applied, and never restarted) writes eav_data records for the attribute. It
+can write one after the repair scanned the row, or after the mark. Nothing in
+this release can stop such a process. Before running the repair, restart every
+earlier-release process once: the earlier release's gate starts a process only
+on the active, bound declaration, and a process on that declaration writes the
+column, not a record. This step is a precondition the tools cannot verify
+(tracked in the pull request for a decision).
+
 `validate-schema-consistency` reports every such record before the upgrade,
 under `eav_data records of column-bound attributes that their column does not
 hold`, one line per row (the first 20 of each kind per attribute).
