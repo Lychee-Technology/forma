@@ -120,6 +120,62 @@ func readEntries(ctx context.Context, q Querier, t Tables, schemaID int16, numbe
 	return entries, nil
 }
 
+// ReadHolders answers every main-column binding any recorded generation of
+// schemaID holds, with the first generation that recorded each. The ledger
+// keeps every generation, so a binding an attribute has since left, or one
+// whose entry has since been edited, is still answered. History starts at
+// the schema's baseline: a binding from before it left no record.
+func ReadHolders(ctx context.Context, q Querier, registry string, schemaID int16) (Holders, error) {
+	all, err := readHolders(ctx, q, registry, "AND schema_id = $1", schemaID)
+	if err != nil {
+		return nil, err
+	}
+	if held, ok := all[schemaID]; ok {
+		return held, nil
+	}
+	return Holders{}, nil
+}
+
+// readAllHolders is ReadHolders for every schema at once, for the gate.
+func readAllHolders(ctx context.Context, q Querier, registry string) (map[int16]Holders, error) {
+	return readHolders(ctx, q, registry, "")
+}
+
+func readHolders(ctx context.Context, q Querier, registry, filter string, args ...any) (map[int16]Holders, error) {
+	t := TablesFor(registry)
+	query := fmt.Sprintf(`SELECT schema_id, column_name, attr_id, MIN(attr_name), MIN(generation) FROM %s
+		WHERE column_name <> '' %s GROUP BY schema_id, column_name, attr_id
+		ORDER BY schema_id, column_name, attr_id`, t.Attribute, filter)
+	rows, err := q.Query(ctx, query, args...)
+	if err != nil {
+		return nil, wrapReadError(err, registry)
+	}
+	type binding struct {
+		schemaID int16
+		column   string
+		holder   Holder
+	}
+	bindings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (binding, error) {
+		var b binding
+		if err := row.Scan(&b.schemaID, &b.column, &b.holder.AttrID, &b.holder.Name, &b.holder.Since); err != nil {
+			return binding{}, fmt.Errorf("failed to scan a recorded column binding: %w", err)
+		}
+		return b, nil
+	})
+	if err != nil {
+		return nil, wrapReadError(err, registry)
+	}
+	all := make(map[int16]Holders)
+	for _, b := range bindings {
+		if all[b.schemaID] == nil {
+			all[b.schemaID] = make(Holders)
+		}
+		column := forma.MainColumn(b.column)
+		all[b.schemaID][column] = append(all[b.schemaID][column], b.holder)
+	}
+	return all, nil
+}
+
 // Record is one generation to record.
 type Record struct {
 	SchemaID int16

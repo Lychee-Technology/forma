@@ -165,6 +165,27 @@ apply-schema
 `iso8601` 改为 `rfc3339`（同一列，#842）按仅改绑定的变更允许；但只要该列仍有整秒形状的图像（`YYYY-MM-DDThh:mm:ssZ`，包括工具留下待修复的无效图像），`apply-schema`
 就拒绝，并列出 schema、属性、列与剩余行数，提示先运行 `migrate-rfc3339`。计数使用该工具自己的目标查询，读取 `-entity-main-table`。
 
+主表列不会从一个属性转交给另一个属性（#741）：主表列里存的值不带属性标记，绑定到该列的属性会把其中所有值读成自己的。
+只要该 schema 记录过的任何一个 generation 曾把某个主表列绑定给别的属性，`apply-schema` 就拒绝把一个属性新绑定到该列——无论那个属性的条目
+已从 attributes 文件中手工删除、被改到别的列或改为仅 EAV、已在更早的 apply 中移走，还是在同一次 apply 中移走。拒绝信息列出 schema、列、
+两个属性与处理方法（把新属性绑定到没有其他属性用过的主表列，或保持仅 EAV）。这项判断只读账本条目，不读存储的值，因此列一经记录就不会释放；
+绑定到系统列（`ltbase_*`）的只读别名不受此规则约束。
+
+旧版本可能已经让两个属性共用过同一主表列：同一 generation 里既有 retired 的 `x` 又有 `y`（冲突），或者一次 apply 把 `x` 移走、
+同时把 `y` 绑到该列（已完成的转交，此时 `y` 会读到 `x` 留下的值）。两种情况下值也已经进入 parquet：lakehouse 按属性名而不是按主表列存值，
+flush 会把该列的值记在执行 flush 的进程所声明的属性名下。账本记录过在同一列上的每个属性都算"共用者"，判断依据是账本历史而非仅当前 generation，
+不被沿用：只要当前 generation 或进程的声明把某个共用者保持为 active，服务端、Lambda、`cdc-flush` 与 `cdc-init` 就拒绝启动；
+`apply-schema` 拒绝一切仍把共用者保持为 active 的声明（包括未修改的文件、把它移到别的列或改为仅 EAV 的声明），
+也拒绝把其他属性绑定到该列或使用共用者的属性名（按 DuckDB 的大小写折叠规则比较）。
+旧版本已经以共用者的属性名（折叠后相同，例如 `x` 之后的 `X`）记录的 active 属性同样处理：它的联邦读取会读到 `x` 名下 flush 的 parquet 对象，
+因此数据面拒绝启动，`apply-schema` 拒绝一切仍把它保持为 active 的声明；属性 id 不能改名，只能 retire。
+唯一被接受的修复是把每个共用者以及以共用者属性名记录的属性都标为 retired（文件中缺失的条目账本已按 retired 沿用），再运行 `apply-schema`；它以警告报告这次修复并记录在
+generation 上。retired 属性不会被读取、写入、flush 或投影，因此修复后任何存储层都不会把这些值当作某个属性的值返回。
+修复只改账本条目，不读、不移动、不清除任何行：值原样留在主表列、EAV 与 parquet 中，可用 SQL 读取，但没有属性读取它们。
+修复前启动的进程在重启前仍按自己的声明读写共用者，它之后写入的值不会被任何属性读到，因此修复后要尽快重启所有进程。
+升级数据面之前先用新版本运行 `apply-schema -dry-run` 检查。详见
+[docs/schema-consistency-migration.md](../../docs/schema-consistency-migration.md#main-column-ownership-in-the-generation-ledger-741)。
+
 选项（数据库选项及其环境变量默认值与 `init-db` 相同）：
 - `-schema-dir`（`SCHEMA_DIR`，必填）：JSON Schema 目录。
 - `-schema`：只处理这个已注册的 schema；省略时处理全部。

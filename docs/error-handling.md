@@ -1581,7 +1581,9 @@ not new to #342; the operator-facing detail is in
 Re-adding under a different type is rejected by the generator, which names the
 attribute and both the old and the new type. The guard has no signal for generations
 whose entries were hand-deleted from the ledger before #342 — for those files
-the rule remains documentation-only. Full removal workflow:
+the rule remains documentation-only. For a removal made after a schema's
+baseline, `apply-schema` enforces it from the generation ledger instead, for
+the attributeID and since #741 for the main column. Full removal workflow:
 [`schema-consistency-migration.md`](./schema-consistency-migration.md#removing-an-attribute-342).
 
 ### `ErrPublicationInconsistent`

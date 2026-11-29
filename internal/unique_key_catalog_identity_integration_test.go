@@ -146,12 +146,14 @@ func TestUniqueKeySharedRepositoryConstructionDuringWrites(t *testing.T) {
 
 // A key built while its attributes were stored elsewhere is not built for
 // the storage the write path now reads. Here the attributes file moves tenant
-// from text_01 to text_02 and binds handle, an EAV attribute, to text_01,
-// with no data migration: a row written before reads tenant absent and handle
-// "acme" (text_01 still holds its old tenant). The key's declaration is
-// unchanged, so the old startup check passed, and a create of handle "acme" took
-// a value the row holds as read, committing a duplicate. The check now
-// refuses until a build re-derives the entries from the rows as stored.
+// from text_01 to text_02 and binds handle, an EAV attribute, to text_03,
+// with no data migration: a row written before reads tenant absent, so the
+// tenant_email entry built from text_01 no longer matches the row as read.
+// The key's declaration is unchanged, so the old startup check passed. The
+// check now refuses until a build re-derives the entries from the rows as
+// stored. (Binding handle to text_01, which tenant held, would make the row
+// read tenant's "acme" as its handle; apply-schema refuses that handover, and
+// the gate refuses a generation an earlier release recorded with it, #741.)
 func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 	env := setupUniqueKeyEnv(t)
 	_, _, err := env.ukCatalog(t).BuildUniqueKeysOfEmptySchemas(env.ctx, env.postgresPool, env.tables)
@@ -160,7 +162,7 @@ func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 
 	moved := ukEnvWithAttributes(t, env, func(attrs map[string]map[string]any) {
 		bindTenantToText02(attrs)
-		attrs["handle"]["column_binding"] = map[string]any{"col_name": "text_01"}
+		attrs["handle"]["column_binding"] = map[string]any{"col_name": "text_03"}
 	})
 	catalog := moved.ukCatalog(t)
 	err = catalog.CheckUniqueKeysBuilt(env.ctx, env.postgresPool, env.tables.EntityMain)
@@ -181,6 +183,8 @@ func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 	require.NoError(t, catalog.CheckUniqueKeysBuilt(env.ctx, env.postgresPool, env.tables.EntityMain))
 	moved.assertKeyTableMatchesRows(t)
 
+	_, err = moved.manager.Create(env.ctx, ukCreateOp(ukAccount, uuid.Nil, ukAccountData("", "", "acme")))
+	require.NoError(t, err, "no live row holds a handle as stored now")
 	_, err = moved.manager.Create(env.ctx, ukCreateOp(ukAccount, uuid.Nil, ukAccountData("", "", "acme")))
 	requireKeyConflict(t, err, ukAccount, "handle", "acme")
 	_, err = moved.manager.Create(env.ctx, ukCreateOp(ukAccount, uuid.Nil, ukAccountData("acme", "x@y", "")))

@@ -10,9 +10,16 @@
 // Only the control plane writes it: init-db records generation 1 of a schema
 // it registers, baseline-schema seeds an existing schema after auditing its
 // stored data, and apply-schema records each later edit that the type rules
-// (Judge) allow. The data plane only reads it: a process refuses to start
-// unless every attribute it declares is in the active generation with the
-// same type, items_type and binding (Contained).
+// (Judge) and the main-column ownership rule (ownership.go) allow. The data
+// plane only reads it: a process refuses to start unless every attribute it
+// declares is in the active generation with the same type, items_type and
+// binding (Contained). It also refuses to start when that generation or the
+// declaration holds as active an attribute that any recorded generation of
+// the schema shows sharing a main column with another, or one under the
+// folded parquet name of a different attribute that does (ownership.go).
+// Sharing is judged against the ledger's whole history, not the active
+// generation alone, and a sharer kept retired is allowed: a repaired
+// generation keeps several retired entries on one column.
 package schemaledger
 
 import (

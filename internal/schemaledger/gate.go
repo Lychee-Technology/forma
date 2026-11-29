@@ -15,6 +15,15 @@ import (
 // hold as active: it refuses to start.
 var ErrNotActive = errors.New("the declaration is not the active generation")
 
+// ErrColumnConflict reports an attribute that shares a main column (#741):
+// the ledger has recorded the column for it and for a different attribute,
+// at the same time or one after the other, or an attribute has the folded
+// parquet name of a different attribute that does. No process starts while
+// the active generation records such an attribute as active, whatever it
+// declares, nor on a declaration that holds one as active, until
+// apply-schema records a generation that retires every one of them.
+var ErrColumnConflict = errors.New("an attribute shares a main column with another attribute")
+
 // Contained answers why decl cannot run against the active generation, and
 // nothing when it can. Every attribute decl holds, retired ones included,
 // must be in the active generation under the same id with the same name,
@@ -44,15 +53,25 @@ func Contained(decl Declaration, active Generation) []string {
 // Gate checks each declaration a data-plane process loaded against its
 // schema's active generation, read for every schema in one query, and
 // answers the generation each schema runs on. It refuses, naming every
-// failing schema, when a schema has no baseline or Contained finds a
-// problem.
+// failing schema, when a schema has no baseline, when Contained finds a
+// problem, or when the active generation or the declaration holds as active
+// an attribute that shares a main column, or one under the folded parquet
+// name of a different attribute that does (ownership.go). That is judged
+// against every binding the schema's ledger has recorded, read for every
+// schema in a second query: a declaration cannot show it, since the entry
+// it lacks may be the other one, and nor can the active generation, since
+// the other one may have left the column in an earlier generation.
 func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]int64, error) {
 	active, err := readAllActive(ctx, q, registry)
 	if err != nil {
 		return nil, err
 	}
+	held, err := readAllHolders(ctx, q, registry)
+	if err != nil {
+		return nil, err
+	}
 	loaded := make(map[int16]int64, len(decls))
-	var refusals []string
+	var refusals, conflicts []string
 	for _, decl := range sortedDeclarations(decls) {
 		gen, ok := active[decl.SchemaID]
 		label := fmt.Sprintf("schema %s (id %d)", decl.SchemaName, decl.SchemaID)
@@ -60,18 +79,37 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 			refusals = append(refusals, label+": has no active generation (no baseline); run baseline-schema")
 			continue
 		}
+		shared := sharingProblems(gen, held[decl.SchemaID], decl)
+		if len(shared) > 0 {
+			conflicts = append(conflicts, label+": "+strings.Join(shared, "; ")+
+				"; such an attribute may read values another attribute wrote, and only runs retired. Run apply-schema, "+
+				"which names every attribute to retire, apply that repair, and start every process on the repaired declaration")
+		}
 		problems := Contained(decl, gen)
 		if len(problems) > 0 {
 			refusals = append(refusals, label+": "+strings.Join(problems, "; ")+
 				"; deploy the declaration apply-schema recorded, or apply this one first")
-			continue
 		}
-		loaded[decl.SchemaID] = gen.Number
+		if len(shared) == 0 && len(problems) == 0 {
+			loaded[decl.SchemaID] = gen.Number
+		}
 	}
-	if len(refusals) > 0 {
-		return nil, fmt.Errorf("schema registry table %s: %w:\n  %s", registry, ErrNotActive, strings.Join(refusals, "\n  "))
+	if err := gateError(refusals, conflicts); err != nil {
+		return nil, fmt.Errorf("schema registry table %s: %w", registry, err)
 	}
 	return loaded, nil
+}
+
+// gateError answers the gate's refusal, one sentinel per kind found.
+func gateError(refusals, conflicts []string) error {
+	var kinds []error
+	if len(refusals) > 0 {
+		kinds = append(kinds, fmt.Errorf("%w:\n  %s", ErrNotActive, strings.Join(refusals, "\n  ")))
+	}
+	if len(conflicts) > 0 {
+		kinds = append(kinds, fmt.Errorf("%w:\n  %s", ErrColumnConflict, strings.Join(conflicts, "\n  ")))
+	}
+	return errors.Join(kinds...)
 }
 
 func sortedDeclarations(decls []Declaration) []Declaration {

@@ -36,7 +36,9 @@ type Change struct {
 //
 //   - an attribute id is never rebound to another name: a rename is a
 //     removal plus an addition under a new id;
-//   - a binding change under the same type is allowed (D2 item 4);
+//   - a binding change under the same type is allowed (D2 item 4), and
+//     which main column it may take is judged for the whole generation by
+//     the ownership rule (ownership.go);
 //   - a type change together with a binding change is refused: each is
 //     judged in its own apply;
 //   - an items_type change is refused, since it is not ruled;

@@ -17,7 +17,7 @@ func decl(hash string, entries ...Entry) Declaration {
 
 func TestPlanApplyWithTheActiveHashPlansNothing(t *testing.T) {
 	active := gen(3, "h1", bound(1, "a", forma.ValueTypeBigInt, "bigint_1"))
-	plan := PlanApply(active, decl("h1", bound(1, "a", forma.ValueTypeBigInt, "bigint_1")))
+	plan := PlanApply(active, nil, decl("h1", bound(1, "a", forma.ValueTypeBigInt, "bigint_1")))
 	if !plan.Unchanged() {
 		t.Fatalf("a declaration with the active hash must plan nothing, got %+v", plan)
 	}
@@ -27,7 +27,7 @@ func TestPlanApplyWithTheActiveHashPlansNothing(t *testing.T) {
 // is kept permanently, so a later re-add of its id is judged against it.
 func TestPlanApplyKeepsARemovedAttributeAsRetired(t *testing.T) {
 	active := gen(2, "h1", eav(1, "a", forma.ValueTypeText), eav(2, "b", forma.ValueTypeInteger))
-	plan := PlanApply(active, decl("h2", eav(1, "a", forma.ValueTypeText), eav(3, "c", forma.ValueTypeBigInt)))
+	plan := PlanApply(active, nil, decl("h2", eav(1, "a", forma.ValueTypeText), eav(3, "c", forma.ValueTypeBigInt)))
 	if plan.Unchanged() || len(plan.Refusals()) != 0 {
 		t.Fatalf("an add and a remove must plan an allowed generation, got refusals %v", plan.Refusals())
 	}
@@ -43,7 +43,7 @@ func TestPlanApplyKeepsARemovedAttributeAsRetired(t *testing.T) {
 	}
 
 	// The next apply carries it again, without reporting a change.
-	next := PlanApply(Generation{SchemaID: 9, Number: 3, Hash: "h2", Entries: plan.Entries},
+	next := PlanApply(Generation{SchemaID: 9, Number: 3, Hash: "h2", Entries: plan.Entries}, nil,
 		decl("h3", eav(1, "a", forma.ValueTypeText), eav(3, "c", forma.ValueTypeBigInt), eav(4, "d", forma.ValueTypeText)))
 	if len(next.Entries) != 4 || !next.Entries[1].Retired {
 		t.Fatalf("a later generation must keep the retired entry, got %+v", next.Entries)
@@ -58,7 +58,7 @@ func TestPlanApplyKeepsARemovedAttributeAsRetired(t *testing.T) {
 func TestPlanApplyRefusesAReAddUnderARetiredID(t *testing.T) {
 	retired := eav(2, "b", forma.ValueTypeNumeric)
 	retired.Retired = true
-	plan := PlanApply(gen(4, "h1", retired), decl("h2", eav(2, "b", forma.ValueTypeBigInt)))
+	plan := PlanApply(gen(4, "h1", retired), nil, decl("h2", eav(2, "b", forma.ValueTypeBigInt)))
 	refusals := plan.Refusals()
 	if len(refusals) != 1 || !strings.Contains(refusals[0], "narrows") {
 		t.Fatalf("re-adding a retired numeric id as bigint must be refused as a narrowing, got %v", refusals)
@@ -72,7 +72,7 @@ func TestPlanApplyReportsEveryRefusalAndWarning(t *testing.T) {
 		bound(1, "price", forma.ValueTypeNumeric, "double_1"),
 		bound(2, "total", forma.ValueTypeBigInt, "bigint_1"),
 		eav(3, "count", forma.ValueTypeInteger))
-	plan := PlanApply(active, decl("h2",
+	plan := PlanApply(active, nil, decl("h2",
 		bound(1, "price", forma.ValueTypeBigInt, "double_1"),
 		bound(2, "total", forma.ValueTypeNumeric, "bigint_1"),
 		eav(3, "count", forma.ValueTypeSmallInt)))
@@ -102,7 +102,7 @@ func TestPlanApplyReportsEveryRefusalAndWarning(t *testing.T) {
 // as a new index in the JSON Schema file, is still a new generation.
 func TestPlanApplyRecordsAFileOnlyEdit(t *testing.T) {
 	active := gen(1, "h1", eav(1, "a", forma.ValueTypeText))
-	plan := PlanApply(active, decl("h2", eav(1, "a", forma.ValueTypeText)))
+	plan := PlanApply(active, nil, decl("h2", eav(1, "a", forma.ValueTypeText)))
 	if plan.Unchanged() || len(plan.Changes) != 0 || plan.Hash != "h2" {
 		t.Fatalf("a file-only edit must plan a new generation with no attribute change, got %+v", plan)
 	}

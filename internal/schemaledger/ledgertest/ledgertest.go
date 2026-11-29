@@ -101,7 +101,11 @@ func recordOne(ctx context.Context, tx pgx.Tx, registry, schemaDir, name string,
 		if seedOnly {
 			return nil
 		}
-		plan := schemaledger.PlanApply(active, decl)
+		held, err := schemaledger.ReadHolders(ctx, tx, registry, id)
+		if err != nil {
+			return fmt.Errorf("read the recorded column bindings of schema %s: %w", name, err)
+		}
+		plan := schemaledger.PlanApply(active, held, decl)
 		if refusals := plan.Refusals(); len(refusals) > 0 && !force {
 			return fmt.Errorf("apply refused: %s", strings.Join(refusals, "; "))
 		}

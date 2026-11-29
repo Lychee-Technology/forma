@@ -384,7 +384,9 @@ Three cases the table leaves open were ruled by the owner on 2026-10-26
 `items_type` change is refused; every `valueType` change the table does not
 list is refused; and a binding change alone is allowed, while a type change
 and a binding change in one apply are refused, so that each is judged
-against the storage it actually runs on.
+against the storage it actually runs on. A binding change is still refused
+when it binds the attribute to a main column the ledger has recorded for
+another attribute (#741, under [Generations](#generations)).
 
 One binding change also reads stored data (#842): `iso8601` to `rfc3339` on
 the same column is allowed as a binding change, but `apply-schema` refuses it
@@ -420,8 +422,16 @@ schema, attribute, column and remaining count. It counts with the
 - **The data plane only reads:** the server, the Lambda entrypoint,
   `cdc-flush` and `cdc-init` refuse to start when a schema has no active
   generation, or when an attribute they declare is missing from the active
-  generation or differs from it in name, type, `items_type` or binding. One
-  query reads every schema, and the refusal lists each failing one. Lacking
+  generation or differs from it in name, type, `items_type` or binding. They
+  also refuse a schema whose ledger, in any recorded generation, shows an
+  attribute sharing a main column with another while the active generation
+  or the declaration holds it as active, or holds as active an attribute
+  under the folded parquet name of a different attribute that does (#741).
+  Sharers kept retired are allowed: a repaired generation records several
+  retired attributes on one column. The gate reads every schema in two
+  queries, one for each schema's active generation and one for the main-column
+  bindings every recorded generation holds, and the refusal lists each
+  failing schema. Lacking
   an attribute the active generation has is allowed: that is an older process.
   A differing retired flag is allowed too, so a process from before a removal
   still starts. So apply runs first, then the data plane rolls. The check runs
@@ -444,6 +454,28 @@ schema, attribute, column and remaining count. It counts with the
   narrowing, while a change the table allows goes through. Declaring the ID
   under a different name is refused, so a rename stays a removal plus an
   addition under a new ID.
+- A main column is never handed from one attribute to another (#741). A
+  column's stored values carry no attribute, so `apply-schema` refuses to bind
+  an attribute to a main column it does not already hold when any recorded
+  generation of the schema bound a different attribute to it: a removed entry,
+  hand-deleted from the attributes file or not, one that has since moved away,
+  or one that moves away in the same apply. The check covers the whole
+  generation the apply would record, carried entries included, and reads
+  ledger entries only, never stored values; a column is therefore never
+  released, and a read-only alias of a system column is exempt. A release
+  before #741 could record two attributes on one column, at the same time or
+  one after the other; each of them may have read, and flushed to parquet
+  under its own name, the other's values. While such an attribute is active
+  in the active generation or in a process's declaration, the process is
+  refused at start, and every apply that keeps one active is refused. So is
+  an attribute an earlier release recorded under such an attribute's name,
+  folded as DuckDB resolves parquet columns, since its federated reads serve
+  the objects flushed under that name. The repair retires every one of them
+  for good, and no other attribute may take the column or their names; it
+  moves no stored value. See
+  [Main-column ownership in the generation ledger](./schema-consistency-migration.md#main-column-ownership-in-the-generation-ledger-741).
+  The ledger's history starts at a schema's baseline, so a binding from before
+  it is not known.
 - Rollback is a roll-forward: a new generation with the old content, judged by
   the same rules.
 
