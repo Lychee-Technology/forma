@@ -425,27 +425,43 @@ row, and an `Unset` removes it too. So a promotion must move the values into
 the column before it activates. `apply-schema` refuses the promotion until
 every row of the schema mirrors the attribute's record in the column.
 
-**Procedure.** Every writer of the schema is stopped from step 1 until the new
-release starts in step 3. Readers on the old release may keep running,
-because the backfill leaves the records in place.
+**Procedure.** The boundary between the backfill and the activation is
+enforced, not left to the operator: from step 1 to step 2 every write of the
+schema is refused, and after step 2 a process on the earlier generation is
+refused too. Readers keep running throughout, because the backfill leaves the
+records in place.
 
-1. `forma-tools backfill-promotion --schema-dir <new declaration>`. For each
-   attribute the declaration binds and the active generation records EAV-only
-   (retired included, since #294 preserves a retired attribute's records), it
-   makes the column mirror the record on every row of the schema. It refuses
-   to run on a declaration `apply-schema` refuses, so it never touches a
-   column another attribute holds or held (#741). It exits non-zero while any
-   row does not mirror, and lists each such row; `--dry-run` changes nothing.
-2. `apply-schema` with the same declaration. In the transaction that records
-   the generation, it judges every row with the backfill's own verdicts
-   (`eavpromote.Verify`). It refuses while any row does not mirror, naming the
-   schema, attribute, column and the count of each kind.
-3. Start the new release. From then on the generation gate refuses a process
-   on the EAV-only declaration, and a CDC run that started before the apply
-   stops before it stages an object (`schemaledger.RequireUnchanged`).
-4. Once no process of the old release runs, `backfill-promotion --cleanup`
+1. `forma-tools backfill-promotion --schema-dir <new declaration>`. It first
+   raises the schema's write fence and waits until every write that began
+   before it has ended (see **Writers**). Then, for each attribute the
+   declaration binds and the active generation records EAV-only (retired
+   included, since #294 preserves a retired attribute's records), it makes the
+   column mirror the record on every row of the schema. Every row it writes is
+   queued for the next flush. It refuses to run on a declaration `apply-schema`
+   refuses, so it never touches a column another attribute holds or held
+   (#741), nor a system column (see **System columns**). It exits non-zero
+   while any row does not mirror, and lists each such row. The fence stays up
+   either way. `--dry-run` raises no fence and changes nothing.
+2. `apply-schema` with the same declaration. It refuses the promotion unless
+   the schema's fence is up and drained. In the transaction that records the
+   generation, it judges every row with the backfill's own verdicts
+   (`eavpromote.Verify`) and refuses while any row does not mirror, naming the
+   schema, attribute, column and the count of each kind. In the same
+   transaction it lowers the fence and raises the schema's writer floor to the
+   new generation.
+3. Start the new release. The generation gate refuses a process on the
+   EAV-only declaration. A process that was already running on it is refused
+   at its next write, because it loaded a generation below the floor. A CDC
+   run that started before the apply stops before it stages an object
+   (`schemaledger.RequireUnchanged`).
+4. Once no process of the old declaration runs, `backfill-promotion --cleanup`
    deletes each record of a bound attribute whose column holds it. It keeps
    and lists every other record, and exits non-zero while one is kept.
+
+`backfill-promotion --release` lowers the fence without activating anything,
+for a promotion that is abandoned or whose listed rows need a decision first.
+The active generation stays as it was. The columns the backfill wrote are read
+by no process on that generation, and a later backfill writes them again.
 
 | row | backfill, before activation | cleanup, after activation |
 |---|---|---|
@@ -475,51 +491,106 @@ refused too: storing the image would lose the token. Images compare exactly.
 An `rfc3339` column that holds an offset image of the same instant is
 overwritten with the canonical one.
 
-**Writers.** Each page of at most `--batch-size` rows (default 1,000, at most
-1,499: a row is two changes under Aurora DSQL's 3,000-row limit) is one
-transaction. It locks the page's `entity_main` rows before it reads them, as
-every writer locks a row before it changes the row's `eav_data`. On
-PostgreSQL a concurrent `Unset` or update therefore commits first, and the
-page reads its result instead of writing back the value it removed. That is
-the interleaving the `Unset` ruling names
-(`TestBackfillPromotionNeverWritesBackAValueAnUnsetCleared`). On Aurora DSQL
-the row's lock and its write put it in the transaction's conflict set, so one
+**Writers.** The write fence lives in the schema registry's
+`<registry>_promotion_state` table, which init-db creates. Every write
+transaction of this release checks it for each schema it writes before it
+takes its first row lock (`promotionstate.Fence.Check`, run by the
+repository's row locking). The check refuses while the schema is frozen, and
+refuses a process whose loaded generation is below the writer floor.
+
+- On PostgreSQL the check holds a shared transaction advisory lock of the
+  schema, and the freeze takes it exclusively. The freeze therefore commits
+  only once every write that passed the check has ended, and a write that
+  checks afterwards reads the freeze: the write transactions that read under a
+  lock run at READ COMMITTED. An `Unset` in flight when the backfill starts
+  commits first, and the backfill reads its result instead of resurrecting
+  the value it removed. That is the interleaving the `Unset` ruling names
+  (`TestPromotionFenceHoldsWritesAcrossVerificationAndActivation`).
+- On Aurora DSQL there are no advisory locks and a read never conflicts, so a
+  write whose snapshot predates the freeze can still commit after it. DSQL
+  ends every transaction within five minutes, so the freeze records a drain of
+  five and a half minutes on the database clock. The backfill waits it out
+  before it writes, and `apply-schema` refuses until it has passed. Any write
+  that begins after the freeze reads it.
+
+Between the freeze and the apply no writer changes a row, on either
+declaration. After the apply, a write whose snapshot predates it still reads
+the freeze, and any later one reads the floor. The fence binds the processes
+of this release and later. A process of an earlier release checks nothing, so
+the first promotion after upgrading needs every process of the earlier release
+gone. A write that lands without checking the fence leaves its row
+unmirrored, and `apply-schema` refuses until a re-run backfills it
+(`TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill`).
+
+Each page of at most `--batch-size` rows is one transaction. The default is
+500 and the maximum 749, because a row is four changes under Aurora DSQL's
+3,000-row limit: its guard row, its column write, its `change_log` entry and
+its record's delete. A page takes the lock every writer of its rows takes
+before it reads them: the row's advisory lock on PostgreSQL
+(`rowguard.VersionLockKey`), its guard row on DSQL. So a cleanup that runs
+while the bound declaration's writers run waits for an update in flight and
+judges its commit (`TestPromotionPageWaitsForAWriterOfItsRow`). On DSQL, one
 of two transactions that write the row aborts with 40001, and a re-run
-continues. A write that lands after its page committed leaves the row
-unmirrored: an `Unset` leaves a stray column value, an update a different
-record, a create a NULL column. `apply-schema` then refuses until a re-run
-backfills it (`TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill`). The
-apply's verification takes no lock, so it cannot fence a writer that commits
-after it. On DSQL a read does not conflict, as D2 explains. Stopping the
-writers is the operator's part of the procedure, as it is for
-`migrate-rfc3339`. A writer that started before the apply and is still running
-afterwards writes records that no route serves. `validate-schema-consistency`
-and the cleanup list them, and the remedy is to decide each row's value and
-write it through the API.
+continues.
 
-**Tiers.** No step stamps `change_log`. A row flushed before the promotion
-has a parquet copy exported from its record, under the attribute's name, and
-the column now holds the same value. An unflushed row exports the column once
-the binding is active. Compaction merges both kinds of object. `Get`, `Query`
-on the PostgreSQL route and on the DuckDB route, and equality and `is_null`
-filters on the promoted attributes answer alike before the flush, after it,
-after a compaction to base, after the cleanup, and after a write under the
-new declaration. The test covers a text attribute and an integer one, rows
-flushed and unflushed at the promotion, a flushed row updated while
-unflushed, and a cleared value (`TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier`).
+**Tiers.** Every row the backfill or `--adopt-retained` writes is queued for
+the next flush. Its version advances as an update's does, and `change_log`
+gets a slot-0 entry at that version. The parquet copy of such a row cannot be
+assumed to hold the value. A promotion recorded before #742 had its rows
+exported from the NULL column. An attribute retired while its rows were
+flushed was not exported at all. Once queued, the dirty set routes the row to
+the hot tier until the flush replaces its copy, and compaction merges the
+replacement over the stale one
+(`TestPromotionRepairRepublishesARowFlushedFromANullColumn`,
+`TestPromotionBackfillRepublishesARowFlushedWhileItsAttributeWasRetired`). A
+cleanup that only deletes records the column holds changes no read and queues
+nothing. `Get`, `Query` on the PostgreSQL route and on the DuckDB route, and
+equality and `is_null` filters on the promoted attributes answer alike before
+the flush, after it, after a compaction to base, after the cleanup, and after
+a write under the new declaration
+(`TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier`).
 
-**Upgrading a deployment that promoted before #742.** Such a deployment can
-hold records of a bound attribute that its column does not hold. The old read
-served them where the column was NULL. Under this release they read as
-absent, and the first update of the row deletes them. Before starting this
-release, run its `validate-schema-consistency`. It reports such records under
-`eav_data records of column-bound attributes that their column does not hold`,
-one line per row (the first 20 of each kind per attribute). If it reports
-any, stop every writer and run this release's `backfill-promotion --cleanup
---adopt-retained`. It writes each such record into its NULL column and then
-deletes the record. A record beside a column that holds another value stays
-listed for a decision, because the column is what filters, sort keys and the
-export served for that row.
+**System columns.** Binding an EAV-only attribute to a system column is
+refused by `apply-schema` and `backfill-promotion`. A system column holds a
+value the writer sets itself, so no backfill can move the attribute's records
+into it, and once the binding was active every route would read the system
+value instead. A ledger that recorded such a binding earlier keeps the records,
+which no route serves. `validate-schema-consistency` reports each row under
+`eav_data records of attributes bound to a system column`. The cleanup lists
+them and leaves the generation unverified until a person decides them.
+
+**Upgrading past a promotion.** A deployment that promoted before #742 can
+hold records of a bound attribute that its column does not hold. The earlier
+release served them where the column was NULL. Under this release they would
+read as absent, and the first update of the row would delete them. So no
+data-plane process of this release (server, Lambda, `cdc-flush`, `cdc-init`)
+starts on a generation that binds an attribute unless that generation is
+marked verified in `<registry>_promotion_state` (`schemaledger.ErrUnverified`).
+init-db and `baseline-schema` mark the generation they record when no such
+record exists. `apply-schema` marks a generation it records from a verified
+one. A deployment upgraded from an earlier release has no mark, so the upgrade
+is:
+
+1. Run this release's init-db, which creates the promotion state table.
+2. Keep the earlier release running, and run this release's
+   `backfill-promotion --cleanup --adopt-retained`. It writes each record
+   behind a NULL column into the column, queues the row for the next flush,
+   and deletes the record. Its pages take the writers' row locks, so it runs
+   beside the earlier release's writers on the bound declaration. A run that
+   keeps no record marks the active generation verified. A record beside a
+   column that holds another value, a record the column cannot hold, or a
+   record of a system column alias is kept and listed, and the generation
+   stays unverified until a person decides each row (an update or an `Unset`
+   through the API replaces it).
+3. Start this release.
+
+A repair that fails midway leaves the generation unverified. The rows it had
+not reached keep their records and NULL columns, so the earlier release still
+reads them, and a re-run continues
+(`TestUpgradeGatesStartupUntilARepairVerifiesTheRetainedRecords`).
+`validate-schema-consistency` reports every such record before the upgrade,
+under `eav_data records of column-bound attributes that their column does not
+hold`, one line per row (the first 20 of each kind per attribute).
 
 ### Generations
 
@@ -684,6 +755,14 @@ start on that release, with the `SCHEMA_DIR` the deployment runs today:
    the object set. The check catches a writer or exporter that step 2
    missed while it is still running. It cannot catch one that only writes
    after the baseline commits, which is why step 2 keeps them stopped.
+
+   A schema whose bound attributes hold no `eav_data` record their column
+   does not hold is recorded verified (#742). One that holds such a record,
+   left by a promotion from before the ledger, is recorded unverified, and
+   the release refuses to start on it until `backfill-promotion --cleanup
+   --adopt-retained` repairs it (see
+   [EAV-to-bound promotion](#eav-to-bound-promotion-742), "Upgrading past a
+   promotion").
 4. **Start the release.** Start the enforcing release in place of the old
    one, and resume the compactor. Do not start the old release again. Later
    declaration edits go through `apply-schema` before the data plane rolls.

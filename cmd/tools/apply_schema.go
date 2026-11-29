@@ -32,6 +32,9 @@ type ledgerToolOptions struct {
 	// promotion's backfill against (#742), and the table
 	// backfill-promotion reads and writes.
 	eavTable string
+	// changeLog is the change log table backfill-promotion queues every
+	// row it writes in (#742).
+	changeLog string
 }
 
 // registerLedgerFlags registers the flags apply-schema and baseline-schema
@@ -82,7 +85,7 @@ func runApplySchema(ctx context.Context, args []string) error {
 		fmt.Println("column the ledger has recorded for a different one is refused, a removed entry included, and an")
 		fmt.Println("attribute an earlier release recorded on a column another attribute held may only be retired.")
 		fmt.Println("Binding an EAV-only attribute to a main column (an EAV-to-bound promotion) is refused until every row's column")
-		fmt.Println("mirrors the attribute's eav_data record: stop every writer of the schema and run backfill-promotion first.")
+		fmt.Println("mirrors the attribute's eav_data record and the schema's writers are fenced: run backfill-promotion first.")
 		fmt.Println("")
 		fmt.Println("Options:")
 		flags.PrintDefaults()
@@ -262,11 +265,18 @@ func recordPlans(ctx context.Context, tx pgx.Tx, schemaTable string, plans []sch
 		}
 		rec := schemaledger.Record{SchemaID: plan.SchemaID, From: plan.From, Hash: plan.Hash, Entries: plan.Entries,
 			RecordedBy: "apply-schema", Warnings: plan.Warnings()}
+		before, err := readPromotionState(ctx, tx, schemaTable, plan)
+		if err != nil {
+			return nil, err
+		}
 		if err := schemaledger.Write(ctx, tx, schemaTable, rec); err != nil {
 			if errors.Is(err, schemaledger.ErrGenerationConflict) {
 				return nil, fmt.Errorf("schema %s: another control-plane run recorded a generation meanwhile; "+
 					"no generation was recorded, run apply-schema again: %w", plan.SchemaName, err)
 			}
+			return nil, fmt.Errorf("record generation %d of schema %s: %w", rec.Number(), plan.SchemaName, err)
+		}
+		if err := recordPromotionState(ctx, tx, schemaTable, plan, before, rec.Number()); err != nil {
 			return nil, fmt.Errorf("record generation %d of schema %s: %w", rec.Number(), plan.SchemaName, err)
 		}
 		recorded = append(recorded, fmt.Sprintf("Recorded generation %d of schema %s", rec.Number(), plan.SchemaName))

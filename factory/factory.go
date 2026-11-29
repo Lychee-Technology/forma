@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/lychee-technology/forma/internal/federated"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/queryplan"
+	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/schemameta"
 	"github.com/lychee-technology/forma/internal/transform"
 
@@ -241,6 +243,18 @@ func validateBeforeIO(cfg *forma.Config) (internal.RepoOption, error) {
 	return engine, nil
 }
 
+// writeFenceOf answers the EAV-to-bound promotion's write fence (#742) of
+// cfg's registry when the generation gate admitted it, so it knows the
+// generation each schema started on, and nil for any other registry:
+// without a ledger no promotion is recorded, so there is nothing to fence.
+func writeFenceOf(cfg *forma.Config) *promotionstate.Fence {
+	tracker, ok := cfg.SchemaRegistry.(schemaledger.Tracker)
+	if !ok {
+		return nil
+	}
+	return promotionstate.NewFence(cfg.Database.Engine, cfg.Database.TableNames.SchemaRegistry, tracker.LoadedGeneration)
+}
+
 // requireCoreTables fails closed when any of the three tables the manager
 // cannot operate without is absent from the resolved schema.
 func requireCoreTables(cfg *forma.Config, tables []string) error {
@@ -267,7 +281,7 @@ func newRepositoryAndEngine(
 	planCache := queryplan.NewCache(4096)
 	warnPgxPoolSizing(pool, cfg.DuckDB)
 	repository := internal.NewDBPersistentRecordRepository(pool, metadataCache,
-		append([]internal.RepoOption{internal.WithPlanCache(planCache)}, repoOpts...)...)
+		append([]internal.RepoOption{internal.WithPlanCache(planCache), internal.WithWriteFence(writeFenceOf(cfg))}, repoOpts...)...)
 	// zap.L() is the same global the rest of this package logs through. It
 	// carries three log-only signals. The federated validator's #256
 	// stamp/footer cross-check, whose only surface is a log line: the read it

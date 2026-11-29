@@ -45,6 +45,7 @@ internal/eavpromote/sql.go:BuildDeleteStatement 1
 internal/eavpromote/sql.go:BuildLockStatement 1
 internal/eavpromote/sql.go:BuildRowsQuery 1
 internal/eavpromote/sql.go:BuildSetStatement 1
+internal/eavpromote/sql.go:BuildStampStatement 1
 internal/federated/change_log_reads.go:strictDirtySetQuery 1
 internal/federated/change_log_snapshot.go:PostgresDirtyIDFetcher.ReadChangeLogSnapshot 2
 internal/postgres_hot_leg.go:DBPersistentRecordRepository.QueryHotKeys 1
@@ -71,6 +72,14 @@ internal/postgres_persistent_repository_unique_keys.go:DBPersistentRecordReposit
 internal/postgres_persistent_repository_unique_keys.go:DBPersistentRecordRepository.releaseRowUniqueKeys 3
 internal/postgres_persistent_repository_unique_keys.go:heldUniqueKeys 1
 internal/postgres_persistent_repository_unique_keys.go:uniqueKeyOwner 1
+internal/promotionstate/fence.go:checkSQL 1
+internal/promotionstate/promotionstate.go:activateSQL 1
+internal/promotionstate/promotionstate.go:ddl 1
+internal/promotionstate/promotionstate.go:freezeSQL 1
+internal/promotionstate/promotionstate.go:markSQL 1
+internal/promotionstate/promotionstate.go:readSQL 1
+internal/promotionstate/promotionstate.go:releaseSQL 1
+internal/promotionstate/promotionstate.go:remainingSQL 1
 internal/publication/ddl.go:epochForgottenDDL 1
 internal/publication/ddl.go:epochRecoveryEpochDDL 1
 internal/publication/ddl.go:epochRecoveryRetiredDDL 1

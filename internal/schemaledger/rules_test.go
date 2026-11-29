@@ -63,6 +63,10 @@ func TestJudgeFollowsTheD2Table(t *testing.T) {
 		{"items_type change", list(1, "a", small), list(1, "a", integer), Refused, "items_type"},
 		{"scalar to list", eav(1, "a", forma.ValueTypeText), list(1, "a", forma.ValueTypeText), Refused, "not a type change"},
 		{"EAV to bound, same type", eav(1, "a", integer), bound(1, "a", integer, "integer_1"), Allowed, ""},
+		// #742: a system column holds the row's own value, so no backfill
+		// moves the attribute's records into it.
+		{"EAV to a system column alias, same type", eav(1, "a", big), bound(1, "a", big, "ltbase_created_at"), Refused, "system column ltbase_created_at"},
+		{"EAV to the row id alias, same type", eav(1, "a", forma.ValueTypeUUID), bound(1, "a", forma.ValueTypeUUID, "ltbase_row_id"), Refused, "No lossless migration"},
 		{"bound to EAV, same type", bound(1, "a", big, "bigint_1"), eav(1, "a", big), Allowed, ""},
 		{"encoding change", bound(1, "a", forma.ValueTypeBool, "smallint_1"),
 			Entry{AttrID: 1, Name: "a", ValueType: forma.ValueTypeBool, Column: "smallint_1", Encoding: forma.MainColumnEncodingBoolInt}, Allowed, ""},

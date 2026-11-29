@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/federated"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/schemameta"
 	"github.com/lychee-technology/forma/internal/widthaudit"
@@ -37,6 +38,10 @@ type baselineOptions struct {
 type baselineSeed struct {
 	decl  schemaledger.Declaration
 	state storedState
+	// retained counts the eav_data records of bound attributes that their
+	// column does not hold (retainedForBaseline): a seed with none is
+	// recorded verified.
+	retained int64
 }
 
 // baselineSchemas seeds generation 1 of every selected schema that has none,
@@ -112,12 +117,23 @@ func recordBaselines(ctx context.Context, pool *pgxpool.Pool, opts baselineOptio
 		if err := schemaledger.Write(ctx, tx, opts.schemaTable, rec); err != nil {
 			return fmt.Errorf("record generation 1 of schema %s: %w", decl.SchemaName, err)
 		}
+		if seed.retained > 0 {
+			continue
+		}
+		if err := promotionstate.MarkVerified(ctx, tx, opts.schemaTable, decl.SchemaID, rec.Number()); err != nil {
+			return fmt.Errorf("record generation 1 of schema %s: %w", decl.SchemaName, err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit the baseline: %w", err)
 	}
 	for _, seed := range seeds {
 		fmt.Fprintf(out, "Recorded generation 1 of schema %s\n", seed.decl.SchemaName)
+		if seed.retained > 0 {
+			fmt.Fprintf(out, "  it is not verified: %d eav_data record(s) of bound attributes are not held by their column, which this "+
+				"release does not read; run forma-tools backfill-promotion --cleanup --adopt-retained before starting it "+
+				"(docs/schema-evolution.md, \"Upgrading past a promotion\")\n", seed.retained)
+		}
 	}
 	return nil
 }
@@ -166,7 +182,11 @@ func auditForBaseline(ctx context.Context, q widthaudit.Querier, opts baselineOp
 	if len(problems) == 0 {
 		fmt.Fprintf(out, "Schema %s (id %d): stored data is within the declaration\n", target.name, target.id)
 	}
-	return &baselineSeed{decl: decl, state: state}, problems, nil
+	retained, err := retainedForBaseline(ctx, q, opts, decl, out)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &baselineSeed{decl: decl, state: state, retained: retained}, problems, nil
 }
 
 // censusPostgres finds every PostgreSQL value outside its declared storage

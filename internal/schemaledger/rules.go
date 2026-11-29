@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/model"
 )
 
 // Verdict is how the D2 type rules judge one attribute's change.
@@ -38,7 +39,9 @@ type Change struct {
 //     removal plus an addition under a new id;
 //   - a binding change under the same type is allowed (D2 item 4), and
 //     which main column it may take is judged for the whole generation by
-//     the ownership rule (ownership.go);
+//     the ownership rule (ownership.go), except that an EAV-only attribute
+//     is never bound to a system column: the column holds the row's own
+//     stamps, so the attribute's stored values would read as those (#742);
 //   - a type change together with a binding change is refused: each is
 //     judged in its own apply;
 //   - an items_type change is refused, since it is not ruled;
@@ -52,6 +55,11 @@ func Judge(old, next Entry) Change {
 			"A rename is a removal plus an addition under a new id", old.AttrID, old.Name, next.Name)
 	case old.sameType(next) && old.sameBinding(next):
 		return c
+	case old.Column == "" && next.Column != "" && model.IsSystemColumn(string(next.Column)):
+		return c.refuse("the change binds the EAV-only attribute to system column %s, which holds a value the writer sets "+
+			"itself (the row's identity or a lifecycle stamp), not the attribute's: its eav_data records cannot move into the "+
+			"column, and once the binding is active every route would read the system value instead of them. No lossless "+
+			"migration exists, so it is refused (#742); declare the alias under a new attribute id", next.Column)
 	case old.sameType(next):
 		c.Verdict = Allowed
 		return c

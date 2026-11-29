@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/testdb"
 )
 
@@ -22,7 +23,7 @@ func ledgerFixture(t *testing.T) (*pgxpool.Pool, string) {
 	pool := testdb.Connect(t, ctx)
 	registry := fmt.Sprintf("ledger_registry_%d", time.Now().UnixNano())
 	t.Cleanup(func() {
-		for _, table := range []string{registry, registry + GenerationTableSuffix, registry + AttributeTableSuffix} {
+		for _, table := range []string{registry, registry + GenerationTableSuffix, registry + AttributeTableSuffix, registry + promotionstate.TableSuffix} {
 			_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table)
 		}
 	})
@@ -53,6 +54,11 @@ func writeCommitted(t *testing.T, pool *pgxpool.Pool, registry string, rec Recor
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := Write(ctx, tx, registry, rec); err != nil {
 		return err
+	}
+	// The fixture holds no eav_data, so each generation is verified (#742);
+	// TestGateRefusesAnUnverifiedGeneration clears the mark.
+	if err := promotionstate.MarkVerified(ctx, tx, registry, rec.SchemaID, rec.Number()); err != nil {
+		t.Fatalf("mark verified: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit: %v", err)

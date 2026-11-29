@@ -11,7 +11,8 @@ import (
 )
 
 // boundTargets answers, per schema id and attribute id, each scalar
-// attribute the declaration binds to a column that holds attribute values.
+// attribute the declaration binds to a main column, a system column alias
+// included (eavpromote.Aliased).
 func boundTargets(cache *schemameta.MetadataCache) map[int16]map[int16]eavpromote.Target {
 	out := make(map[int16]map[int16]eavpromote.Target)
 	for _, schemaName := range cache.ListSchemas() {
@@ -25,7 +26,7 @@ func boundTargets(cache *schemameta.MetadataCache) map[int16]map[int16]eavpromot
 		}
 		for name, meta := range schemaCache {
 			b := meta.ColumnBinding
-			if b == nil || meta.ValueType == forma.ValueTypeList || !model.IsMainTableColumn(string(b.ColumnName)) || model.IsSystemColumn(string(b.ColumnName)) {
+			if b == nil || meta.ValueType == forma.ValueTypeList || !model.IsMainTableColumn(string(b.ColumnName)) {
 				continue
 			}
 			if meta.AttributeName == "" {
@@ -52,6 +53,9 @@ const (
 	retainedLostCategory = "eav_data records of column-bound attributes that their column does not hold, from an EAV-to-bound promotion " +
 		"not yet backfilled or written after it by a process on the EAV-only declaration; once the binding is active no route serves them " +
 		"(backfill-promotion, docs/schema-evolution.md \"EAV-to-bound promotion\")"
+	retainedAliasCategory = "eav_data records of attributes bound to a system column, kept from a generation that recorded the attribute " +
+		"EAV-only; the system column holds the row's own value, so no route serves them and no backfill can move them, and apply-schema " +
+		"now refuses that binding (docs/schema-evolution.md \"EAV-to-bound promotion\")"
 )
 
 // checkRetainedRecords judges each column-bound attribute that has eav_data
@@ -68,6 +72,14 @@ func (v schemaConsistencyValidator) checkRetainedRecords(ctx context.Context, ta
 	tables := eavpromote.Tables{EntityMain: v.widths.entityMainTable, EAV: v.eavTable}
 	var issues []validationIssue
 	for _, t := range targets {
+		if eavpromote.IsAliased(t.Meta) {
+			aliasIssues, err := v.checkAliasRecords(ctx, tables, t)
+			if err != nil {
+				return nil, err
+			}
+			issues = append(issues, aliasIssues...)
+			continue
+		}
 		report, err := eavpromote.Retained(ctx, v.pool, tables, t)
 		if err != nil {
 			return nil, fmt.Errorf("judge the retained eav_data records of %s: %w", t, err)
@@ -89,6 +101,26 @@ func (v schemaConsistencyValidator) checkRetainedRecords(ctx context.Context, ta
 					details: fmt.Sprintf("%s and %d more row(s): %s", label, more, k)})
 			}
 		}
+	}
+	return issues, nil
+}
+
+// checkAliasRecords reports, by row, every eav_data record of an attribute
+// bound to a system column: each is a failure (eavpromote.Aliased).
+func (v schemaConsistencyValidator) checkAliasRecords(ctx context.Context, tables eavpromote.Tables, t eavpromote.Target) ([]validationIssue, error) {
+	report, err := eavpromote.AliasRecords(ctx, v.pool, tables, t)
+	if err != nil {
+		return nil, fmt.Errorf("judge the retained eav_data records of %s: %w", t, err)
+	}
+	label := fmt.Sprintf("schema=%s schema_id=%d attr_id=%d attribute=%s column=%s", t.SchemaName, t.SchemaID,
+		t.Meta.AttributeID, t.Meta.AttributeName, t.Meta.ColumnBinding.ColumnName)
+	var issues []validationIssue
+	for _, id := range report.Listed {
+		issues = append(issues, validationIssue{category: retainedAliasCategory + " in " + v.eavTable, details: fmt.Sprintf("%s row %s", label, id)})
+	}
+	if more := report.Rows - int64(len(report.Listed)); more > 0 {
+		issues = append(issues, validationIssue{category: retainedAliasCategory + " in " + v.eavTable,
+			details: fmt.Sprintf("%s and %d more row(s)", label, more)})
 	}
 	return issues, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,8 +22,21 @@ type Options struct {
 	// Adopt, for a cleanup, writes the record's image into a NULL column
 	// before it deletes the record, instead of listing the row. It is for a
 	// promotion recorded before #742, whose rows read the record while the
-	// column was NULL; it needs every writer stopped (docs/schema-evolution.md).
+	// column was NULL (docs/schema-evolution.md, "Upgrading past a
+	// promotion").
 	Adopt bool
+	// Engine selects the row lock a page takes: the one every writer of
+	// the database takes (BuildLockStatement).
+	Engine forma.DatabaseEngine
+	// Now is the clock a page's version advance reads, time.Now when nil.
+	Now func() time.Time
+}
+
+func (o Options) nowMillis() int64 {
+	if o.Now == nil {
+		return time.Now().UnixMilli()
+	}
+	return o.Now().UnixMilli()
 }
 
 func (o Options) batch() (int, error) {
@@ -30,7 +44,7 @@ func (o Options) batch() (int, error) {
 		return BatchSize, nil
 	}
 	if o.Batch < 1 || o.Batch > MaxBatchSize {
-		return 0, fmt.Errorf("batch size %d is outside 1 to %d (a row is two changes under Aurora DSQL's 3,000-row transaction limit)", o.Batch, MaxBatchSize)
+		return 0, fmt.Errorf("batch size %d is outside 1 to %d (a row is four changes under Aurora DSQL's 3,000-row transaction limit)", o.Batch, MaxBatchSize)
 	}
 	return o.Batch, nil
 }
@@ -86,6 +100,9 @@ func run(ctx context.Context, db DB, tables Tables, t Target, opts Options, clea
 	if err != nil {
 		return Report{}, err
 	}
+	if !opts.DryRun && tables.ChangeLog == "" {
+		return Report{}, fmt.Errorf("%s: the change log table is required: every row a run writes is queued for the next flush", t)
+	}
 	if opts.DryRun && !cleanup {
 		return Verify(ctx, db, tables, t)
 	}
@@ -101,7 +118,7 @@ func run(ctx context.Context, db DB, tables Tables, t Target, opts Options, clea
 			}
 			return nil
 		}
-		return writePage(ctx, db, tables, t, ids, opts.Adopt, &report)
+		return writePage(ctx, db, tables, t, ids, opts, &report)
 	})
 	return report, err
 }
@@ -138,21 +155,17 @@ func walk(ctx context.Context, q Querier, tables Tables, t Target, batch int, re
 	}
 }
 
-// writePage judges and writes one page in its own transaction: it locks the
-// rows, reads them, and writes what the page's verdicts call for.
-func writePage(ctx context.Context, db DB, tables Tables, t Target, ids []uuid.UUID, adopt bool, report *Report) error {
+// writePage judges and writes one page in its own transaction: it takes the
+// rows' write locks, reads them, and writes what the page's verdicts call
+// for, queuing each row it changes for the next flush.
+func writePage(ctx context.Context, db DB, tables Tables, t Target, ids []uuid.UUID, opts Options, report *Report) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin a page of %s: %w", t, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	lock, args := BuildLockStatement(tables, t, ids)
-	locked, err := tx.Query(ctx, lock, args...)
-	if err != nil {
-		return fmt.Errorf("lock a page of %s: %w", t, err)
-	}
-	locked.Close()
-	if err := locked.Err(); err != nil {
+	lock, args := BuildLockStatement(tables, t, opts.Engine, ids)
+	if _, err := tx.Exec(ctx, lock, args...); err != nil {
 		return fmt.Errorf("lock a page of %s: %w", t, err)
 	}
 	rows, err := readRows(ctx, tx, tables, t, ids)
@@ -163,9 +176,9 @@ func writePage(ctx context.Context, db DB, tables Tables, t Target, ids []uuid.U
 	for _, r := range rows {
 		v := Judge(t, r)
 		report.judged(v)
-		w.add(v, report.cleanup, adopt)
+		w.add(v, report.cleanup, opts.Adopt)
 	}
-	if err := w.apply(ctx, tx, tables, t); err != nil {
+	if err := w.apply(ctx, tx, tables, t, opts.nowMillis()); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -208,27 +221,34 @@ func (w *pageWrites) add(v Verdict, cleanup, adopt bool) {
 	}
 }
 
-func (w pageWrites) apply(ctx context.Context, tx execer, tables Tables, t Target) error {
+func (w pageWrites) apply(ctx context.Context, tx execer, tables Tables, t Target, nowMillis int64) error {
+	var stamps stampSet
 	if len(w.setIDs) > 0 {
 		images, err := imagesOf(t, w.setImages)
 		if err != nil {
 			return err
 		}
-		query, args, err := BuildSetStatement(tables, t, w.setIDs, images)
+		query, args, err := BuildSetStatement(tables, t, w.setIDs, images, nowMillis)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, query, args...); err != nil {
+		if err := stamps.collect(ctx, tx, query, args); err != nil {
 			return fmt.Errorf("write %d image(s) of %s: %w", len(w.setIDs), t, err)
 		}
 	}
 	if len(w.clearIDs) > 0 {
-		query, args, err := BuildClearStatement(tables, t, w.clearIDs)
+		query, args, err := BuildClearStatement(tables, t, w.clearIDs, nowMillis)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, query, args...); err != nil {
+		if err := stamps.collect(ctx, tx, query, args); err != nil {
 			return fmt.Errorf("clear %d stray value(s) of %s: %w", len(w.clearIDs), t, err)
+		}
+	}
+	if len(stamps.ids) > 0 {
+		query, args := BuildStampStatement(tables, t, stamps.ids, stamps.versions, stamps.deletedAt)
+		if _, err := tx.Exec(ctx, query, args...); err != nil {
+			return fmt.Errorf("queue %d row(s) of %s for the next flush: %w", len(stamps.ids), t, err)
 		}
 	}
 	if len(w.deleteIDs) > 0 {
@@ -238,6 +258,32 @@ func (w pageWrites) apply(ctx context.Context, tx execer, tables Tables, t Targe
 		}
 	}
 	return nil
+}
+
+// stampSet is the version each written row's write returned.
+type stampSet struct {
+	ids       []uuid.UUID
+	versions  []int64
+	deletedAt []*int64
+}
+
+// collect runs a column write and keeps the version it returned per row.
+func (s *stampSet) collect(ctx context.Context, tx execer, query string, args []any) error {
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var version int64
+		var deletedAt *int64
+		if err := rows.Scan(&id, &version, &deletedAt); err != nil {
+			return err
+		}
+		s.ids, s.versions, s.deletedAt = append(s.ids, id), append(s.versions, version), append(s.deletedAt, deletedAt)
+	}
+	return rows.Err()
 }
 
 // imagesOf answers images as a slice of the column's Go type, the array

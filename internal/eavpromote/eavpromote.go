@@ -10,10 +10,14 @@
 // CDC export. A promotion therefore converts its data before it activates,
 // or the attribute reads NULL on every row written before it.
 //
-// The procedure, with every writer of the schema stopped from step 1 until
-// the new release starts:
+// The procedure, per schema:
 //
-//  1. Backfill. For each attribute the declaration binds and the active
+//  1. Freeze (promotionstate). backfill-promotion raises the schema's write
+//     fence and waits until every write that began before it has ended:
+//     from then on every write of the schema is refused, so no writer, on
+//     either declaration, changes a row between the backfill and the
+//     activation.
+//  2. Backfill. For each attribute the declaration binds and the active
 //     generation records EAV-only (Pending), make the column mirror the
 //     attribute's eav_data record on every row of the schema: write the
 //     record's image where the column differs (NULL or not), and clear the
@@ -23,23 +27,22 @@
 //     the column held belongs to nobody; once the binding activates, every
 //     value in the column reads as the attribute. The eav_data records stay,
 //     so a process still on the old declaration keeps reading them.
-//  2. apply-schema records the binding only when Verify finds every row
-//     mirrored, in the transaction that records the generation. A record the
-//     promotion cannot move losslessly (transform.PromotionImage), or more
-//     than one record on a row, holds the apply back until it is repaired.
-//  3. Start the new release. The generation gate refuses a process on the
-//     EAV-only declaration from then on, and a CDC run that started before
-//     the apply stops before it stages an object (schemaledger.RequireUnchanged).
-//  4. Cleanup, once no process of the old release runs. For each attribute
-//     the active generation binds (Bound), delete each eav_data record the
-//     column holds, and list each one it does not: a record a process still
-//     on the EAV-only declaration wrote after the apply, which no route
-//     serves.
+//  3. apply-schema records the binding only when the schema is frozen and
+//     drained and Verify finds every row mirrored, in the transaction that
+//     records the generation, and in that transaction lowers the fence and
+//     raises the writer floor to the new generation: a process that loaded
+//     an earlier one refuses to write from then on. A record the promotion
+//     cannot move losslessly (transform.PromotionImage), or more than one
+//     record on a row, holds the apply back until it is repaired.
+//  4. Cleanup, once no process of the old declaration runs. For each
+//     attribute the active generation binds (Bound), delete each eav_data
+//     record the column holds, and list each one it does not. A cleanup that
+//     keeps none marks the active generation verified, which the generation
+//     gate requires of a generation that binds an attribute (#742).
 //
-// No step stamps change_log. The backfill writes the value the row already
-// had, the parquet copy of a flushed row holds it already (exported from the
-// record, under the attribute's name), and an unflushed row exports the
-// column once the binding is active.
+// Every row a run writes is queued for the next flush (BuildStampStatement):
+// its version advances and change_log gets an entry, so the published
+// parquet copy is replaced by one exported from the column.
 package eavpromote
 
 import (
@@ -56,18 +59,21 @@ import (
 )
 
 // BatchSize bounds the rows one transaction judges and writes, under Aurora
-// DSQL's 3,000-row transaction limit (#692): a row's column update and its
-// record's delete are two row changes.
-const BatchSize = 1000
+// DSQL's 3,000-row transaction limit (#692): a row's guard row, its column
+// update (which advances its version), its change_log entry and its
+// record's delete are four row changes.
+const BatchSize = 500
 
-// MaxBatchSize is the largest batch a run accepts: two row changes per row
+// MaxBatchSize is the largest batch a run accepts: four row changes per row
 // stay under DSQL's 3,000.
-const MaxBatchSize = 1499
+const MaxBatchSize = 749
 
-// Tables names the two tables a promotion reads and writes.
+// Tables names the tables a promotion reads and writes. ChangeLog is needed
+// only by a run that writes.
 type Tables struct {
 	EntityMain string
 	EAV        string
+	ChangeLog  string
 }
 
 func (t Tables) validate() error {

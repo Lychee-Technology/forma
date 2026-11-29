@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/publication"
 	"github.com/lychee-technology/forma/internal/rowguard"
 	"github.com/lychee-technology/forma/internal/schemalease"
@@ -22,8 +23,8 @@ type ownedTable struct {
 }
 
 // ownedTableRoles names every table init-db ensures: the core tables, the
-// unique-key, row-guard and schema-lease tables, the generation ledger and
-// the publication tables. Each is a table Forma owns, so each falls under the
+// unique-key, row-guard and schema-lease tables, the generation ledger, the
+// promotion state table and the publication tables. Each is a table Forma owns, so each falls under the
 // text collation contract (#816), including those that hold no text today.
 func ownedTableRoles(opts initDBOptions) []ownedTable {
 	ledger := schemaledger.TablesFor(opts.schemaTable)
@@ -39,6 +40,7 @@ func ownedTableRoles(opts initDBOptions) []ownedTable {
 		{"the schema-lease table", "--entity-main-table", quoteIdentifier(schemalease.Table(opts.entityMain))},
 		{"the generation ledger table", "--schema-table", ledger.Generation},
 		{"the attribute ledger table", "--schema-table", ledger.Attribute},
+		{"the promotion state table", "--schema-table", promotionstate.Table(opts.schemaTable)},
 		{publicationRecordRole, "--entity-main-table", pub.Record},
 		{publicationGenerationRole, "--entity-main-table", pub.Generation},
 		{publicationEpochRole, "--entity-main-table", pub.Epoch},

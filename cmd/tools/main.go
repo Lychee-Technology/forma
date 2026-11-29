@@ -99,7 +99,7 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  apply-schema          Record edited schema declarations as new generations when the type rules allow them")
 	fmt.Fprintln(out, "  baseline-schema       Audit stored data and record the first generation of schemas that have none (upgrade step)")
 	fmt.Fprintln(out, "  migrate-rfc3339       Rewrite the whole-second images of the retired iso8601 encoding (stop every writer first)")
-	fmt.Fprintln(out, "  backfill-promotion    Copy an EAV-to-bound promotion's eav_data values into its column (stop every writer first); --cleanup removes them")
+	fmt.Fprintln(out, "  backfill-promotion    Fence a schema's writers and copy an EAV-to-bound promotion's eav_data values into its column; --cleanup removes them")
 	fmt.Fprintln(out, "  build-unique-keys     Build a schema's unique keys from its live rows (stop every writer first)")
 	fmt.Fprintln(out, "  inline-schema         Inline $ref references and remove x-* extension properties from a JSON schema")
 	fmt.Fprintln(out, "  validate-schema-consistency Validate schema metadata and EAV storage before upgrade")

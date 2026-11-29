@@ -13,6 +13,7 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/federated"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/widthaudit"
 )
@@ -26,6 +27,7 @@ func (lt *ledgerTarget) forgetLedger(t *testing.T) {
 	for _, stmt := range []string{
 		"DELETE FROM " + tables.Attribute,
 		"DELETE FROM " + tables.Generation,
+		"DELETE FROM " + promotionstate.Table(lt.opts.schemaTable),
 		fmt.Sprintf("UPDATE %s SET %s = NULL", tables.Registry, schemaledger.PointerColumn),
 	} {
 		if _, err := lt.pool.Exec(context.Background(), stmt); err != nil {
@@ -76,6 +78,9 @@ func TestBaselineSchemaSeedsACleanSchema(t *testing.T) {
 	}
 	if n, ok := lt.pointer(t, 100); !ok || n != 1 {
 		t.Fatalf("pointer = %d (%t), want generation 1", n, ok)
+	}
+	if s := lt.state(t); s.VerifiedGeneration != 1 {
+		t.Fatalf("a clean schema must be recorded verified (#742): %+v", s)
 	}
 	out, err = lt.baseline(t, nil)
 	if err != nil || !strings.Contains(out, "nothing to baseline") {
@@ -193,6 +198,42 @@ func TestBaselineSchemaRefusesAParquetValueTheFooterHides(t *testing.T) {
 	}
 	if _, ok := lt.pointer(t, 100); ok {
 		t.Fatal("a refused baseline recorded a generation")
+	}
+}
+
+// TestBaselineSchemaRecordsARetainedRecordUnverified (#742): a deployment
+// that promoted an attribute before the ledger can hold a record of it
+// behind a NULL column, which its release read and this one does not. The
+// baseline records the generation, since the record is within the declared
+// type, but not as verified, so no process of this release starts on it
+// until a repair moves the record.
+func TestBaselineSchemaRecordsARetainedRecordUnverified(t *testing.T) {
+	attrs := attrsFile(boundAttr("name", 1, "text", "text_01"), boundAttr("status", 3, "text", "text_02"))
+	lt := newLedgerTarget(t, map[string]string{"orders": attrs})
+	lt.forgetLedger(t)
+	row := lt.seedMain(t, 100, map[string]any{"text_01": "a"})
+	lt.seedRecord(t, row, 3, strp("kept from before the ledger"), nil)
+
+	out, err := lt.baseline(t, nil)
+	if err != nil {
+		t.Fatalf("baseline = %v\n%s", err, out)
+	}
+	requireContains(t, "baseline", out, "attribute status (id 3) column text_02: 1 eav_data record(s) its column does not hold",
+		"Recorded generation 1 of schema orders", "it is not verified", "backfill-promotion --cleanup --adopt-retained")
+	if s := lt.state(t); s.VerifiedGeneration != 0 {
+		t.Fatalf("orders was recorded verified: %+v", s)
+	}
+	if err := lt.startOn(t, boundAttr("name", 1, "text", "text_01"), boundAttr("status", 3, "text", "text_02")); !errors.Is(err, schemaledger.ErrUnverified) {
+		t.Fatalf("start before the repair = %v, want ErrUnverified", err)
+	}
+	if out, err := lt.cleanup(t, false, true); err != nil {
+		t.Fatalf("repair: %v\n%s", err, out)
+	}
+	if got := lt.column(t, row, "text_02"); got != "kept from before the ledger" {
+		t.Fatalf("text_02 = %q after the repair", got)
+	}
+	if err := lt.startOn(t, boundAttr("name", 1, "text", "text_01"), boundAttr("status", 3, "text", "text_02")); err != nil {
+		t.Fatalf("start after the repair: %v", err)
 	}
 }
 

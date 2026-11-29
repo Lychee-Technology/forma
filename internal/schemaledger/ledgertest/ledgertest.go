@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/schemameta"
 	"github.com/lychee-technology/forma/internal/textcollation"
@@ -117,6 +118,23 @@ func recordOne(ctx context.Context, tx pgx.Tx, registry, schemaDir, name string,
 	}
 	if err := schemaledger.Write(ctx, tx, registry, rec); err != nil {
 		return fmt.Errorf("record schema %s: %w", name, err)
+	}
+	// A fixture's generation is verified (#742): its tables hold no
+	// retained eav_data record, or the test wrote one on purpose and
+	// calls Unverify to model an upgrade.
+	if err := promotionstate.MarkVerified(ctx, tx, registry, id, rec.Number()); err != nil {
+		return fmt.Errorf("record schema %s: %w", name, err)
+	}
+	return nil
+}
+
+// Unverify clears every verification mark of schemaID, as a deployment
+// that recorded its generations before #742 has none: the generation gate
+// then refuses the schema while its active generation binds an attribute.
+func Unverify(ctx context.Context, pool *pgxpool.Pool, registry string, schemaID int16) error {
+	query := fmt.Sprintf("UPDATE %s SET verified_generation = 0 WHERE schema_id = $1", promotionstate.Table(registry))
+	if _, err := pool.Exec(ctx, query, schemaID); err != nil {
+		return fmt.Errorf("clear the verification mark of schema id %d: %w", schemaID, err)
 	}
 	return nil
 }

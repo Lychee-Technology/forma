@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"time"
 
 	"github.com/lychee-technology/forma/internal/model"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/queryplan"
+	"github.com/lychee-technology/forma/internal/rowguard"
 	"github.com/lychee-technology/forma/internal/schemameta"
 
 	"github.com/google/uuid"
@@ -41,6 +42,9 @@ type DBPersistentRecordRepository struct {
 	// locks is the database engine's per-row write lock (#633): advisory
 	// locks on PostgreSQL, the default, and guard rows on Aurora DSQL.
 	locks rowLocking
+	// fence is the EAV-to-bound promotion's write fence (#742), which
+	// NewDBPersistentRecordRepository wraps locks in; nil checks nothing.
+	fence *promotionstate.Fence
 }
 
 // RepoOption customizes optional repository collaborators.
@@ -81,6 +85,9 @@ func NewDBPersistentRecordRepository(pool persistentRecordPool, metadataCache *s
 	for _, opt := range opts {
 		opt(r)
 	}
+	if r.fence != nil {
+		r.locks = fencedLocking{rowLocking: r.locks, fence: r.fence}
+	}
 	return r
 }
 
@@ -119,17 +126,10 @@ func validateWriteTables(tables model.StorageTables) error {
 }
 
 // rowVersionLockKey derives the advisory-lock key that serializes version
-// allocation for one (schema_id, row_id). The single-bigint
-// pg_advisory_xact_lock keyspace is disjoint from the (int4, int4) form the
-// per-schema CDC lock uses (internal/cdc/schema_lock.go), so colliding with
-// that lock is impossible by construction; a hash collision between two
-// distinct rows only serializes two unrelated writes — a latency curiosity,
-// never a correctness issue.
+// allocation for one (schema_id, row_id): rowguard.VersionLockKey, which
+// backfill-promotion takes too (#742).
 func rowVersionLockKey(schemaID int16, rowID uuid.UUID) int64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte{byte(uint16(schemaID) >> 8), byte(uint16(schemaID))})
-	_, _ = h.Write(rowID[:])
-	return int64(h.Sum64())
+	return rowguard.VersionLockKey(schemaID, rowID)
 }
 
 // lockRowVersion takes the transaction-scoped per-row advisory lock under

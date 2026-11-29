@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/publication"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/sqlutil"
@@ -159,11 +160,13 @@ func resolveDropID(ctx context.Context, tx pgx.Tx, opts initDBOptions, target dr
 	return id, nil
 }
 
-// deleteRegistration deletes schema id's registry row and its schema ledger.
+// deleteRegistration deletes schema id's registry row, its schema ledger and
+// its promotion state.
 func deleteRegistration(ctx context.Context, tx pgx.Tx, opts initDBOptions, id int16) error {
 	tables := []string{
 		sqlutil.SuffixedIdentifier(opts.schemaTable, schemaledger.AttributeTableSuffix),
 		sqlutil.SuffixedIdentifier(opts.schemaTable, schemaledger.GenerationTableSuffix),
+		sqlutil.SuffixedIdentifier(opts.schemaTable, promotionstate.TableSuffix),
 		opts.schemaTable,
 	}
 	for _, table := range tables {

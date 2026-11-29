@@ -202,6 +202,14 @@ func wantLedgerDDL() []string {
 		retired     BOOLEAN  NOT NULL DEFAULT FALSE,
 		PRIMARY KEY (schema_id, generation, attr_id)
 	)`,
+		`CREATE TABLE IF NOT EXISTS "schema_registry_promotion_state" (
+		schema_id           SMALLINT NOT NULL,
+		frozen_at           BIGINT   NOT NULL DEFAULT 0,
+		drain_ms            BIGINT   NOT NULL DEFAULT 0,
+		writer_floor        BIGINT   NOT NULL DEFAULT 0,
+		verified_generation BIGINT   NOT NULL DEFAULT 0,
+		PRIMARY KEY (schema_id)
+	)`,
 	}
 }
 
@@ -425,8 +433,8 @@ func TestOwnedTablesNameEveryTableInitDBCreates(t *testing.T) {
 			want = append(want, m[1])
 		}
 	}
-	if len(want) != 14 {
-		t.Fatalf("init-db creates %d tables, want 14: %q", len(want), want)
+	if len(want) != 15 {
+		t.Fatalf("init-db creates %d tables, want 15: %q", len(want), want)
 	}
 	if got := ownedTables(testInitDBOptions()); !slices.Equal(got, want) {
 		t.Fatalf("ownedTables = %q, want the tables init-db creates, in order: %q", got, want)

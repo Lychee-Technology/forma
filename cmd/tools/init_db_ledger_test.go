@@ -44,6 +44,8 @@ func TestRegisterSchemasRecordsGenerationOne(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO "schema_registry_dev_generation_attr"`).
 		WithArgs(int16(100), int64(1), int16(1), "score", "integer", "", "integer_01", "default", false).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mock.ExpectExec(`INSERT INTO "schema_registry_dev_promotion_state"`).
+		WithArgs(int16(100), int64(1)).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectExec(`INSERT INTO "schema_registry_dev" \(schema_name, schema_id\)`).
 		WithArgs("visit", int16(101)).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 
@@ -111,6 +113,7 @@ func TestLedgerDDLAnnouncements(t *testing.T) {
 		"Ensured active generation column: schema_registry.active_generation\n",
 		"Created schema generation table: schema_registry_generation\n",
 		"Created schema generation attribute table: schema_registry_generation_attr\n",
+		"Created promotion state table: schema_registry_promotion_state\n",
 	}
 	if len(ddl) != len(want) {
 		t.Fatalf("ledgerDDL returned %d statements, want %d", len(ddl), len(want))

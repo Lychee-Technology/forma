@@ -86,12 +86,12 @@ func TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier(t *testing.T) {
 	if len(targets) != 2 {
 		t.Fatalf("pending promotions = %v, want status and rank", targets)
 	}
-	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData}
+	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData, ChangeLog: lc.env.Tables.ChangeLog}
 	for _, target := range targets {
 		if report := lc.verify(ctx, t, tables, target); report.Unmirrored() == 0 {
 			t.Fatalf("%s: before the backfill no row mirrors, verification found %s", target, report.Summary())
 		}
-		if _, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{}); err != nil {
+		if _, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL}); err != nil {
 			t.Fatalf("backfill %s: %v", target, err)
 		}
 		if report := lc.verify(ctx, t, tables, target); report.Unmirrored() != 0 {
@@ -111,7 +111,7 @@ func TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier(t *testing.T) {
 	lc.check(ctx, t, "promoted, compacted into base")
 
 	for _, target := range targets {
-		report, err := eavpromote.Cleanup(ctx, lc.env.Pool, tables, target, eavpromote.Options{})
+		report, err := eavpromote.Cleanup(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL})
 		if err != nil || report.Kept() != 0 || report.Deleted == 0 {
 			t.Fatalf("cleanup %s: %v, %s, deleted %d", target, err, report.Summary(), report.Deleted)
 		}

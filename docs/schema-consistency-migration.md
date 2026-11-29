@@ -1583,8 +1583,9 @@ whole-row read, the update's merge base, the PostgreSQL route's filters and
 sort keys, the unique-key path and the CDC export. An `eav_data` record under
 a bound attribute's id is therefore served by none of them. Two causes leave
 one behind: an EAV-to-bound promotion's rows before its backfill, and a
-process still on the EAV-only declaration that wrote after the promotion
-activated. The validator reports two categories:
+process that does not check the promotion's write fence (one of a release
+before it) that wrote after the promotion activated. The validator reports
+three categories:
 
 - **`eav_data records of column-bound attributes that their column holds`**
   (informational). The promotion's backfill copied them and they are only left
@@ -1599,21 +1600,27 @@ activated. The validator reports two categories:
   record holds what the attribute had before the promotion while every route
   answers the column. A run lists the first 20 rows of each kind per
   attribute, then a count.
+- **`eav_data records of attributes bound to a system column`** (failure).
+  `apply-schema` refuses binding an EAV-only attribute to a system column
+  now, since the column holds a value the writer sets itself, but a ledger
+  that recorded such a binding earlier keeps the records. No route serves
+  them and no backfill can move them. Each line names the row.
 
 What to do depends on where the schema stands:
 
 - **Before `apply-schema` records the promotion**, every record of the newly
-  bound attribute fails until the backfill copies it. Stop every writer and
-  run `backfill-promotion --schema-dir <new declaration>`; see
-  [EAV-to-bound promotion](schema-evolution.md#eav-to-bound-promotion-742).
+  bound attribute fails until the backfill copies it. Run `backfill-promotion
+  --schema-dir <new declaration>`, which fences the schema's writers first;
+  see [EAV-to-bound promotion](schema-evolution.md#eav-to-bound-promotion-742).
 - **After the promotion is active**, a record the column does not hold was
-  written by a process that kept running across the apply, or kept by a
-  promotion recorded before `#742`. Decide the row's value and write it
-  through the API: an update replaces the record and an `Unset` removes it.
-  For a promotion from before `#742`, whose records the old read served
-  where the column was NULL, stop every writer and run `backfill-promotion
-  --cleanup --adopt-retained`, which writes each such record into its NULL
-  column.
+  written by a process that did not check the fence, or kept by a promotion
+  recorded before `#742`. Decide the row's value and write it through the
+  API: an update replaces the record and an `Unset` removes it. For a
+  promotion from before `#742`, whose records the old read served where the
+  column was NULL, run `backfill-promotion --cleanup --adopt-retained`,
+  which writes each such record into its NULL column and queues the row for
+  the next flush. Until a cleanup keeps no record, the generation stays
+  unverified and no data-plane process of this release starts on it.
 
 ### Registered schema with no `<schema>.json` (`#314`)
 
@@ -1717,9 +1724,12 @@ LIMIT 50;
   deploying, as described in
   [Main-column ownership in the generation ledger](#main-column-ownership-in-the-generation-ledger-741)
 - no `eav_data records of column-bound attributes that their column does
-  not hold` failure is reported (`#742`): the upgraded release reads a bound
-  attribute from its column alone, and its first update of such a row
-  deletes the record. Resolve each as
+  not hold` or `eav_data records of attributes bound to a system column`
+  failure is reported (`#742`): the upgraded release reads a bound attribute
+  from its column alone, so it refuses to start on a generation that is not
+  verified free of them (`backfill-promotion --cleanup`, see
+  [Upgrading past a promotion](schema-evolution.md#eav-to-bound-promotion-742)).
+  Resolve each as
   [Retained eav_data records of column-bound attributes](#retained-eav_data-records-of-column-bound-attributes-742)
   describes before deploying
 - no EAV `smallint`/`integer` value outside its declared type is reported

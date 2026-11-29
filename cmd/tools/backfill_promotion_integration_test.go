@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/eavpromote"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 )
 
 // The promotion tests run on schema orders (id 100): name is bound to
@@ -29,21 +30,58 @@ func newPromotionTarget(t *testing.T) *ledgerTarget {
 
 func (lt *ledgerTarget) promotionOpts(dryRun bool) ledgerToolOptions {
 	return ledgerToolOptions{schemaTable: lt.opts.schemaTable, schemaDir: lt.opts.schemaDir, dryRun: dryRun,
-		entityMain: lt.opts.entityMain, eavTable: lt.opts.eavTable}
+		entityMain: lt.opts.entityMain, eavTable: lt.opts.eavTable, changeLog: lt.opts.changeLog}
 }
 
 func (lt *ledgerTarget) backfill(t *testing.T, dryRun bool) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := backfillPromotions(context.Background(), lt.pool, lt.promotionOpts(dryRun), eavpromote.Options{DryRun: dryRun, Batch: 2}, &out)
+	err := backfillPromotions(context.Background(), lt.pool, lt.promotionOpts(dryRun),
+		eavpromote.Options{DryRun: dryRun, Batch: 2, Engine: forma.EnginePostgreSQL}, &out)
 	return out.String(), err
 }
 
 func (lt *ledgerTarget) cleanup(t *testing.T, dryRun, adopt bool) (string, error) {
 	t.Helper()
+	return lt.cleanupWith(t, context.Background(), eavpromote.Options{DryRun: dryRun, Adopt: adopt, Batch: 2, Engine: forma.EnginePostgreSQL})
+}
+
+func (lt *ledgerTarget) cleanupWith(t *testing.T, ctx context.Context, run eavpromote.Options) (string, error) {
+	t.Helper()
 	var out bytes.Buffer
-	err := cleanupPromotions(context.Background(), lt.pool, lt.promotionOpts(dryRun), eavpromote.Options{DryRun: dryRun, Adopt: adopt, Batch: 2}, &out)
+	err := cleanupPromotions(ctx, lt.pool, lt.promotionOpts(run.DryRun), run, &out)
 	return out.String(), err
+}
+
+// state answers schema orders' promotion state.
+func (lt *ledgerTarget) state(t *testing.T) promotionstate.State {
+	t.Helper()
+	s, err := promotionstate.Read(context.Background(), lt.pool, lt.opts.schemaTable, 100)
+	if err != nil {
+		t.Fatalf("read the promotion state: %v", err)
+	}
+	return s
+}
+
+// queued answers the change_log versions queued for the next flush, by row.
+func (lt *ledgerTarget) queued(t *testing.T) map[uuid.UUID]int64 {
+	t.Helper()
+	rows, err := lt.pool.Query(context.Background(), fmt.Sprintf(
+		"SELECT row_id, changed_at FROM %s WHERE schema_id = 100 AND flushed_at = 0", quoteIdentifier(lt.opts.changeLog)))
+	if err != nil {
+		t.Fatalf("read change_log: %v", err)
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]int64{}
+	for rows.Next() {
+		var id uuid.UUID
+		var v int64
+		if err := rows.Scan(&id, &v); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		out[id] = v
+	}
+	return out
 }
 
 // seedRecord inserts one eav_data record of row; a numeric value is its
@@ -101,6 +139,23 @@ func (lt *ledgerTarget) exec1(t *testing.T, query string, args ...any) {
 	}
 }
 
+// requireQueued requires each of written to be queued for the next flush,
+// and none of untouched.
+func (lt *ledgerTarget) requireQueued(t *testing.T, written, untouched []uuid.UUID) {
+	t.Helper()
+	queued := lt.queued(t)
+	for _, row := range written {
+		if queued[row] == 0 {
+			t.Fatalf("row %s was written but not queued for the next flush: %v", row, queued)
+		}
+	}
+	for _, row := range untouched {
+		if _, ok := queued[row]; ok {
+			t.Fatalf("row %s was not written but is queued: %v", row, queued)
+		}
+	}
+}
+
 func requireContains(t *testing.T, label, got string, wants ...string) {
 	t.Helper()
 	for _, want := range wants {
@@ -135,8 +190,8 @@ func TestBackfillPromotionMirrorsTheRecordsBeforeApplyRecordsTheBinding(t *testi
 	if err := lt.startOn(t, promotionAfter...); err == nil {
 		t.Fatal("the promoted declaration must not start before apply-schema records it")
 	}
-	lt.requireRefused(t, 1, "attribute status (id 3) column text_02: the EAV-to-bound promotion is refused while 3 row(s)",
-		"attribute qty (id 2) column integer_01: the EAV-to-bound promotion is refused while 2 row(s)", "backfill-promotion")
+	lt.requireRefused(t, 1, "schema orders (id 100): an EAV-to-bound promotion is refused unless the schema's writers are fenced",
+		"backfill-promotion")
 
 	out, err := lt.backfill(t, true)
 	if err == nil || !strings.Contains(err.Error(), "dry run") {
@@ -145,13 +200,22 @@ func TestBackfillPromotionMirrorsTheRecordsBeforeApplyRecordsTheBinding(t *testi
 	if got := lt.column(t, open, "text_02"); got != "NULL" {
 		t.Fatalf("a dry run wrote %q", got)
 	}
+	if lt.state(t).Frozen() || len(lt.queued(t)) != 0 {
+		t.Fatalf("a dry run must neither fence nor queue: %+v", lt.state(t))
+	}
 
 	out, err = lt.backfill(t, false)
 	if err == nil {
 		t.Fatalf("the backfill must exit non-zero while a record cannot move\n%s", out)
 	}
-	requireContains(t, "backfill", out, "overwrote 1 other value(s), cleared 1 stray value(s)",
+	requireContains(t, "backfill", out, "Fenced the writers of schema orders (id 100)", "overwrote 1 other value(s), cleared 1 stray value(s)",
 		fmt.Sprintf("row %s: record the column cannot hold losslessly", fraction), "1001.5")
+	if !lt.state(t).Frozen() {
+		t.Fatal("the backfill must leave the schema's writers fenced")
+	}
+	// Every row the backfill wrote is queued for the next flush; the row it
+	// left and the rows it found mirrored are not.
+	lt.requireQueued(t, []uuid.UUID{open, differs, stray}, []uuid.UUID{fraction, empty, other})
 	for row, want := range map[uuid.UUID]string{open: "open", differs: "closed", stray: "NULL", empty: "NULL", other: "another schema's"} {
 		if got := lt.column(t, row, "text_02"); got != want {
 			t.Fatalf("text_02 of row %s = %q, want %q", row, got, want)
@@ -168,7 +232,7 @@ func TestBackfillPromotionMirrorsTheRecordsBeforeApplyRecordsTheBinding(t *testi
 	}
 	lt.requireRefused(t, 1, "attribute qty (id 2) column integer_01: the EAV-to-bound promotion is refused while 1 row(s)")
 
-	// The repair: the operator decides the value offline, writers stopped.
+	// The repair: the operator decides the value while the writers are fenced.
 	lt.exec1(t, fmt.Sprintf("UPDATE %s SET value_numeric = 1001 WHERE row_id = $1 AND attr_id = 2", quoteIdentifier(lt.opts.eavTable)), fraction)
 	if out, err := lt.backfill(t, false); err != nil || !strings.Contains(out, "Every row mirrors its record") {
 		t.Fatalf("backfill after the repair = %v\n%s", err, out)
@@ -176,7 +240,11 @@ func TestBackfillPromotionMirrorsTheRecordsBeforeApplyRecordsTheBinding(t *testi
 	if out, err := lt.backfill(t, false); err != nil || !strings.Contains(out, "wrote 0 image(s)") {
 		t.Fatalf("a re-run must write nothing: %v\n%s", err, out)
 	}
+	lt.requireQueued(t, []uuid.UUID{fraction}, nil)
 	lt.requireRecorded(t, 2)
+	if s := lt.state(t); s.Frozen() || s.WriterFloor != 2 || s.VerifiedGeneration != 2 {
+		t.Fatalf("after the apply the fence is down, the floor is generation 2 and generation 2 is verified: %+v", s)
+	}
 	if err := lt.startOn(t, promotionBefore...); err == nil {
 		t.Fatal("the EAV-only declaration must not start once the binding is active")
 	}
@@ -202,84 +270,12 @@ func TestBackfillPromotionMirrorsTheRecordsBeforeApplyRecordsTheBinding(t *testi
 	}
 }
 
-// TestBackfillPromotionNeverWritesBackAValueAnUnsetCleared is the
-// interleaving the Unset ruling names (#684, #742): a backfill that read a
-// record, then wrote the column after a concurrent Unset deleted it, would
-// resurrect the cleared value. A page locks its rows before it reads them,
-// as every writer locks a row before it changes the row's eav_data, so it
-// waits for the Unset and then finds nothing to write.
-func TestBackfillPromotionNeverWritesBackAValueAnUnsetCleared(t *testing.T) {
-	lt := newPromotionTarget(t)
-	row := lt.seedMain(t, 100, nil)
-	lt.seedRecord(t, row, 3, strp("open"), nil)
-	lt.declare(t, promotionAfter...)
-	ctx := context.Background()
-
-	// The Unset under the EAV-only declaration: lock the row, delete the
-	// record, stamp the row; not committed yet.
-	unset, err := lt.pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	defer func() { _ = unset.Rollback(ctx) }()
-	for _, stmt := range []string{
-		fmt.Sprintf("SELECT 1 FROM %s WHERE ltbase_row_id = $1 FOR UPDATE", quoteIdentifier(lt.opts.entityMain)),
-		fmt.Sprintf("DELETE FROM %s WHERE row_id = $1 AND attr_id = 3", quoteIdentifier(lt.opts.eavTable)),
-		fmt.Sprintf("UPDATE %s SET ltbase_updated_at = 2 WHERE ltbase_row_id = $1", quoteIdentifier(lt.opts.entityMain)),
-	} {
-		if _, err := unset.Exec(ctx, stmt, row); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-
-	type result struct {
-		out string
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		var out bytes.Buffer
-		err := backfillPromotions(ctx, lt.pool, lt.promotionOpts(false), eavpromote.Options{}, &out)
-		done <- result{out.String(), err}
-	}()
-	lt.waitForLockWait(t)
-	if err := unset.Commit(ctx); err != nil {
-		t.Fatalf("commit the unset: %v", err)
-	}
-	r := <-done
-	if r.err != nil {
-		t.Fatalf("backfill: %v\n%s", r.err, r.out)
-	}
-	if got := lt.column(t, row, "text_02"); got != "NULL" {
-		t.Fatalf("the backfill resurrected the cleared value: text_02 = %q\n%s", got, r.out)
-	}
-	lt.requireRecorded(t, 2)
-}
-
-// waitForLockWait waits, bounded, until a backend of the test database
-// waits on a lock: the backfill's page is queued behind the open Unset.
-func (lt *ledgerTarget) waitForLockWait(t *testing.T) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		var n int
-		if err := lt.pool.QueryRow(context.Background(),
-			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'").Scan(&n); err != nil {
-			t.Fatalf("read pg_stat_activity: %v", err)
-		}
-		if n > 0 {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("the backfill never queued behind the open Unset")
-}
-
-// TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill: a process still
-// on the EAV-only declaration that writes after the backfill (an Unset, an
-// update, a create) leaves a row the column does not mirror, so apply-schema
-// refuses until a re-run backfills it. The Unset's row is cleared, not
-// resurrected.
+// TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill: a write that
+// lands after the backfill without checking the fence (a process of a
+// release before it; this release's writers are refused,
+// TestPromotionFenceHoldsWritesAcrossVerificationAndActivation) leaves a row
+// the column does not mirror, so apply-schema refuses until a re-run
+// backfills it. The Unset's row is cleared, not resurrected.
 func TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill(t *testing.T) {
 	lt := newPromotionTarget(t)
 	cleared := lt.seedMain(t, 100, nil)
@@ -313,11 +309,15 @@ func TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill(t *testing.T) {
 // record the column does not hold is one a process on the EAV-only
 // declaration wrote, or one a promotion recorded before #742 kept. No route
 // serves it, so the cleanup keeps it, lists it and exits non-zero rather
-// than delete it unseen. --adopt-retained writes a NULL column's record into
-// it; a column that holds another value stays the attribute's value.
+// than delete it unseen, and the generation stays unverified. --adopt-retained
+// writes a NULL column's record into it and queues the row for the next
+// flush; a column that holds another value stays the attribute's value.
 func TestCleanupKeepsAndListsARecordTheColumnDoesNotHold(t *testing.T) {
 	lt := newPromotionTarget(t)
 	lt.declare(t, promotionAfter...)
+	if out, err := lt.backfill(t, false); err != nil {
+		t.Fatalf("backfill: %v\n%s", err, out)
+	}
 	lt.requireRecorded(t, 2)
 	null := lt.seedMain(t, 100, nil)
 	lt.seedRecord(t, null, 3, strp("written by an old process"), nil)
@@ -348,6 +348,9 @@ func TestCleanupKeepsAndListsARecordTheColumnDoesNotHold(t *testing.T) {
 	if got := lt.records(t, 3); len(got) != 2 || got[mirrored] != "" {
 		t.Fatalf("records after the cleanup = %v", got)
 	}
+	if len(lt.queued(t)) != 0 {
+		t.Fatalf("a cleanup that only deletes records the column holds changes no read, so it queues nothing: %v", lt.queued(t))
+	}
 
 	out, err = lt.cleanup(t, false, true)
 	if err == nil || !strings.Contains(err.Error(), "1 retained record(s)") {
@@ -355,6 +358,9 @@ func TestCleanupKeepsAndListsARecordTheColumnDoesNotHold(t *testing.T) {
 	}
 	if got := lt.column(t, null, "text_02"); got != "written by an old process" {
 		t.Fatalf("the adopted record's column = %q", got)
+	}
+	if queued := lt.queued(t); len(queued) != 1 || queued[null] == 0 {
+		t.Fatalf("the adopted row must be queued for the next flush, and only it: %v", queued)
 	}
 	if got := lt.column(t, held, "text_02"); got != "the column's" {
 		t.Fatalf("an adopting cleanup must not overwrite a column, it holds %q", got)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 )
 
 // ErrNotActive reports a process whose declaration the ledger does not
@@ -70,8 +71,12 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 	if err != nil {
 		return nil, err
 	}
+	states, err := promotionstate.ReadAll(ctx, q, registry)
+	if err != nil {
+		return nil, err
+	}
 	loaded := make(map[int16]int64, len(decls))
-	var refusals, conflicts []string
+	var refusals, conflicts, unverified []string
 	for _, decl := range sortedDeclarations(decls) {
 		gen, ok := active[decl.SchemaID]
 		label := fmt.Sprintf("schema %s (id %d)", decl.SchemaName, decl.SchemaID)
@@ -90,19 +95,25 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 			refusals = append(refusals, label+": "+strings.Join(problems, "; ")+
 				"; deploy the declaration apply-schema recorded, or apply this one first")
 		}
+		if !Verified(gen, states[decl.SchemaID]) {
+			unverified = append(unverified, unverifiedProblem(label, gen, states[decl.SchemaID]))
+		}
 		if len(shared) == 0 && len(problems) == 0 {
 			loaded[decl.SchemaID] = gen.Number
 		}
 	}
-	if err := gateError(refusals, conflicts); err != nil {
+	if err := gateError(refusals, conflicts, unverified); err != nil {
 		return nil, fmt.Errorf("schema registry table %s: %w", registry, err)
 	}
 	return loaded, nil
 }
 
 // gateError answers the gate's refusal, one sentinel per kind found.
-func gateError(refusals, conflicts []string) error {
+func gateError(refusals, conflicts, unverified []string) error {
 	var kinds []error
+	if len(unverified) > 0 {
+		kinds = append(kinds, fmt.Errorf("%w:\n  %s", ErrUnverified, strings.Join(unverified, "\n  ")))
+	}
 	if len(refusals) > 0 {
 		kinds = append(kinds, fmt.Errorf("%w:\n  %s", ErrNotActive, strings.Join(refusals, "\n  ")))
 	}

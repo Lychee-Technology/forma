@@ -3,6 +3,7 @@ package schemaledger
 import (
 	"fmt"
 
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/sqlutil"
 )
 
@@ -67,14 +68,15 @@ const (
 
 // Statements answers the ledger's DDL for a schema registry table that
 // already exists: the pointer column, which an upgrade adds to an existing
-// registry, and the two ledger tables. It is the one source init-db and the
-// e2e harnesses create the ledger from. Each is one statement with no
-// secondary index.
+// registry, the two ledger tables and the promotion state table (#742). It
+// is the one source init-db and the e2e harnesses create the ledger from.
+// Each is one statement with no secondary index.
 func Statements(registry string) []string {
 	t := TablesFor(registry)
 	return []string{
 		fmt.Sprintf(pointerDDL, t.Registry),
 		fmt.Sprintf(generationDDL, t.Generation),
 		fmt.Sprintf(attributeDDL, t.Attribute),
+		promotionstate.Statement(registry),
 	}
 }

@@ -16,8 +16,9 @@ import (
 // expectActiveLedger expects the generation gate's queries and answers them
 // with generation 1 of each schema holding exactly the attributes file in
 // dir, as if baseline-schema had recorded it, and with that generation's
-// main-column bindings as the ledger's history: a loader test that is not
-// about the gate sees it admit the declaration.
+// main-column bindings as the ledger's history, and generation 1 verified
+// free of retained eav_data records (#742): a loader test that is not about
+// the gate sees it admit the declaration.
 func expectActiveLedger(t *testing.T, mock pgxmock.PgxPoolIface, dir string, schemas map[string]int16) {
 	t.Helper()
 	rows := pgxmock.NewRows([]string{"schema_id", "active_generation", "attr_id", "attr_name",
@@ -28,7 +29,9 @@ func expectActiveLedger(t *testing.T, mock pgxmock.PgxPoolIface, dir string, sch
 	}
 	sort.Slice(names, func(i, j int) bool { return schemas[names[i]] < schemas[names[j]] })
 	holders := pgxmock.NewRows([]string{"schema_id", "column_name", "attr_id", "attr_name", "generation"})
+	states := pgxmock.NewRows([]string{"schema_id", "frozen_at", "drain_ms", "writer_floor", "verified_generation"})
 	for _, name := range names {
+		states.AddRow(schemas[name], int64(0), int64(0), int64(0), int64(1))
 		for _, e := range fileEntries(t, filepath.Join(dir, name+"_attributes.json")) {
 			itemsType, column, encoding := string(e.ItemsType), string(e.Column), string(e.Encoding)
 			rows.AddRow(schemas[name], int64(1), &e.AttrID, &e.Name, ptr(string(e.ValueType)),
@@ -40,6 +43,7 @@ func expectActiveLedger(t *testing.T, mock pgxmock.PgxPoolIface, dir string, sch
 	}
 	mock.ExpectQuery(`LEFT JOIN`).WillReturnRows(rows)
 	mock.ExpectQuery(`GROUP BY schema_id, column_name, attr_id`).WillReturnRows(holders)
+	mock.ExpectQuery(`_promotion_state`).WillReturnRows(states)
 }
 
 func fileEntries(t *testing.T, path string) []schemaledger.Entry {

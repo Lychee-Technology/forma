@@ -22,7 +22,7 @@ Forma Tools CLI
 - `baseline-schema`：审计已存储的 PostgreSQL 与 parquet 数据，为尚无 generation 的 schema 记录第一个 generation（升级步骤，#733）。
 - `migrate-rfc3339`：把已退役的 `iso8601` 编码存储的整秒图像改写为 `rfc3339` 图像（#842）。须先停止所有写入方。
 - `backfill-promotion`：在 EAV 提升为列绑定（EAV-to-bound promotion）生效前，把该属性的 `eav_data` 值复制到主表列；
-  `--cleanup` 在新版本运行后删除列中已有的值（#742）。见下文 `backfill-promotion`。须先停止所有写入方。
+  `--cleanup` 在新版本运行后删除列中已有的值（#742）。见下文 `backfill-promotion`。回填期间该 schema 的写入由写入栅栏（write fence）拒绝。
 - `cdc-flush`：把未刷新的 `change_log` 条目导出为 delta parquet，按 Protocol V2 发布不可变的 manifest 代际，
   并在推进该 schema 发布记录的同一事务里标记这些条目（`docs/publication-protocol-v2.md`）。见下文 `cdc-flush 与 cdc-init`。
 - `cdc-init`：把 schema 的存活行全量导出为 base parquet，发布 `init` 代际，再按导出版本移交其未刷新条目；从不清空 `change_log`。
@@ -188,8 +188,10 @@ apply-schema
 
 把 active generation 中仅 EAV 的属性在同一类型下绑定到主表列（EAV-to-bound promotion，#742）同样读取存储的数据：只要该 schema 有任何一行的列
 与该属性的 `eav_data` 记录不一致（列为 NULL、列中是另一个值、行没有记录而列中有值、或记录无法无损写入该列），`apply-schema` 就拒绝，
-列出 schema、属性、列与各类行数，提示先停止写入方并运行 `backfill-promotion`。判断在记录 generation 的同一事务里、使用该工具自己的判定进行，
-读取 `-entity-main-table` 与 `-eav-table`。
+列出 schema、属性、列与各类行数，提示运行 `backfill-promotion`。该 schema 的写入栅栏未升起或尚未排空时同样拒绝。判断在记录 generation 的同一事务里、
+使用该工具自己的判定进行，读取 `-entity-main-table` 与 `-eav-table`；同一事务里放下栅栏，并把写入下限（writer floor）提高到新 generation，
+此后仍加载旧 generation 的进程在下一次写入时被拒绝。绑定到系统列（system column）的 EAV-to-bound promotion 一律拒绝：系统列保存写入方自己设置的值，
+没有无损的迁移。从已验证（verified）的 generation 记录的新 generation 同样标记为已验证。
 
 主表列不会从一个属性转交给另一个属性（#741）：主表列里存的值不带属性标记，绑定到该列的属性会把其中所有值读成自己的。
 只要该 schema 记录过的任何一个 generation 曾把某个主表列绑定给别的属性，`apply-schema` 就拒绝把一个属性新绑定到该列——无论那个属性的条目
@@ -283,7 +285,9 @@ EAV 提升为列绑定（EAV-to-bound promotion）把仅 EAV 的属性在同一�
 PostgreSQL 路由的过滤与排序、唯一键、CDC 导出）都只从列读取绑定属性，因此提升生效前必须把提升之前写入的值移入列。完整说明见
 `docs/schema-evolution.md` 的 "EAV-to-bound promotion" 一节。
 
-不带 `--cleanup` 时（回填）：对 `-schema-dir` 中的声明绑定到主表列、而 active generation 记录为仅 EAV 的每个属性（含已退役属性），
+不带 `--cleanup` 时（回填）：先升起该 schema 的写入栅栏，并等待栅栏之前开始的写入全部结束：PostgreSQL 上栅栏以排他方式获取每次写入共享持有的
+advisory 锁，因此立即排空；Aurora DSQL 没有 advisory 锁，按其五分钟事务上限等待五分半（数据库时钟）。此后该 schema 的每次写入都被拒绝，
+直到 `apply-schema` 激活提升，或 `backfill-promotion --release` 放下栅栏（不激活任何内容，active generation 保持不变）。然后对 `-schema-dir` 中的声明绑定到主表列、而 active generation 记录为仅 EAV 的每个属性（含已退役属性），
 让该 schema 每一行的列与该属性的 `eav_data` 记录一致：列为 NULL 或是另一个值时写入记录的图像，行没有记录而列中有值时清空该列
 （生效前没有属性绑定到该列，#741 保证账本从未把该列记录给别的属性）。记录本身保留，旧版本的读取方仍可读取。图像由
 `transform.PromotionImage` 计算：按仅 EAV 的读取解码，用写入路径自身的规则存入列，再按列读取读回，读回的值不同即拒绝；
@@ -291,19 +295,26 @@ PostgreSQL 路由的过滤与排序、唯一键、CDC 导出）都只从列读�
 只要仍有不一致的行就以非零状态退出（`-dry-run` 也是），`apply-schema` 也会拒绝。`apply-schema` 拒绝的声明（例如绑定到别的属性用过的列）
 工具同样拒绝，不写入任何内容。
 
-每页至多 `-batch-size`（默认 1000，上限 1499：一行是两处改动，低于 Aurora DSQL 每事务 3000 行的限制）行，各自一个事务：先锁定该页的
-`entity_main` 行再读取（与写入方修改 `eav_data` 前锁定行的方式相同），因此并发的 `Unset` 或更新先提交、本页读到其结果，
-不会把已清除的值写回。不标记 `change_log`：值不变，已刷新行的 parquet 副本即从该记录导出。
+每页至多 `-batch-size`（默认 500，上限 749：一行是四处改动——guard 行、列写入、`change_log` 条目与记录删除——低于 Aurora DSQL
+每事务 3000 行的限制）行，各自一个事务：先获取每个写入方都会获取的行锁（PostgreSQL 上是该行的 advisory 锁，DSQL 上是 guard 行）再读取，
+因此并发的 `Unset` 或更新先提交、本页读到其结果，不会把已清除的值写回。写入的每一行都推进版本并写入 `change_log`，排入下一次 flush：
+已发布的 parquet 副本未必含有该值（#742 之前的提升从 NULL 列导出，已退役属性的行导出时不含该属性）。
 
 带 `--cleanup` 时（清理）：对 active generation 绑定的每个属性，删除列中已有的 `eav_data` 记录，保留并列出列中没有的记录
-（没有任何路由会读取它们），有保留时以非零状态退出。须在旧版本的进程全部停止后运行。`--adopt-retained` 先把记录的图像写入为 NULL 的列再删除记录，
-仅用于 #742 之前已提升的部署（旧读取在列为 NULL 时读取记录），须先停止所有写入方；列中已是另一个值的行不会被覆盖。
+（没有任何路由会读取它们），有保留时以非零状态退出；没有保留时把 active generation 标记为已验证。`--adopt-retained` 先把记录的图像写入为 NULL 的列、
+把该行排入下一次 flush，再删除记录，用于 #742 之前已提升的部署（旧读取在列为 NULL 时读取记录）；列中已是另一个值的行不会被覆盖。
+绑定到系统列的属性的记录一律保留并列出。
 
-工具无法检测仍在运行的写入方。完整步骤：
-1. 停止该 schema 的所有写入方，运行 `backfill-promotion -schema-dir <新声明>`，修复它列出的行后重新运行；
-2. 用同一声明运行 `apply-schema`；
-3. 启动新版本（门禁拒绝仍加载仅 EAV 声明的进程）；
-4. 旧版本的进程全部停止后，运行 `backfill-promotion --cleanup`。
+本版本的数据面进程（server、Lambda、`cdc-flush`、`cdc-init`）只在 active generation 已验证（或未绑定任何属性）时启动。init-db 与
+`baseline-schema` 在没有这类记录时标记它们记录的 generation。从旧版本升级：先运行本版本的 init-db（创建 `<schema-table>_promotion_state`），
+保持旧版本运行，运行 `backfill-promotion --cleanup --adopt-retained`（各页获取写入方的行锁，可与旧版本的写入方并行），再启动本版本。
+中途失败时 generation 保持未验证，未处理的行仍保留记录与 NULL 列，重新运行即可继续。
+
+栅栏约束本版本及之后的进程；更早版本的进程不检查栅栏，因此升级后的第一次提升须先停止更早版本的全部进程。完整步骤：
+1. 运行 `backfill-promotion -schema-dir <新声明>`（升起栅栏并回填），修复它列出的行后重新运行；
+2. 用同一声明运行 `apply-schema`（激活并放下栅栏）；
+3. 启动新版本（门禁拒绝仍加载仅 EAV 声明的进程，仍在运行的这类进程在下一次写入时被拒绝）；
+4. 旧声明的进程全部停止后，运行 `backfill-promotion --cleanup`。
 
 选项（数据库选项及其环境变量默认值与 `apply-schema` 相同）：
 - `-schema-dir`（`SCHEMA_DIR`）：新声明所在目录；回填必填。
@@ -311,14 +322,17 @@ PostgreSQL 路由的过滤与排序、唯一键、CDC 导出）都只从列读�
 - `-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）。
 - `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）。
 - `-eav-table`（`EAV_TABLE`，默认 `eav_dev`）。
+- `-change-log-table`（`CHANGE_LOG_TABLE`，默认 `change_log_dev`）：写入的每一行都在此排入下一次 flush。
+- `-db-engine`（`DB_ENGINE`，默认 `postgresql`）：`postgresql` 或 `aurora-dsql`，决定栅栏如何等待写入方以及每页获取哪种行锁。
 - `-batch-size`：每个事务判断并写入的行数。
-- `--cleanup`、`--adopt-retained`：见上文。
+- `--cleanup`、`--adopt-retained`、`--release`：见上文。
 - `-dry-run`：只判断并列出，不写入。
 
 示例：
 - `go run ./cmd/tools backfill-promotion -schema-dir schemas -dry-run`
 - `go run ./cmd/tools backfill-promotion -schema-dir schemas`
 - `go run ./cmd/tools backfill-promotion --cleanup`
+- `go run ./cmd/tools backfill-promotion --release -schema orders`
 
 build-unique-keys
 -----------------

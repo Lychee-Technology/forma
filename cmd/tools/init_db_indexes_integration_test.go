@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/declaredindex"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/publication"
 	"github.com/lychee-technology/forma/internal/rowguard"
 	"github.com/lychee-technology/forma/internal/schemalease"
@@ -105,6 +106,7 @@ func newInitDBTarget(t *testing.T) *initDBTarget {
 			schemalease.Table(tg.opts.entityMain),
 			sqlutil.SuffixedIdentifier(tg.opts.schemaTable, schemaledger.GenerationTableSuffix),
 			sqlutil.SuffixedIdentifier(tg.opts.schemaTable, schemaledger.AttributeTableSuffix),
+			sqlutil.SuffixedIdentifier(tg.opts.schemaTable, promotionstate.TableSuffix),
 			sqlutil.SuffixedIdentifier(tg.opts.entityMain, publication.RecordTableSuffix),
 			sqlutil.SuffixedIdentifier(tg.opts.entityMain, publication.GenerationTableSuffix),
 			sqlutil.SuffixedIdentifier(tg.opts.entityMain, publication.EpochTableSuffix),

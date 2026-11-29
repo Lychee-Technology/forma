@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/schemaledger/ledgertest"
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,7 @@ func seedSchemaLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool, reg
 		tables := schemaledger.TablesFor(registry)
 		_, _ = pool.Exec(cleanupCtx, "DROP TABLE IF EXISTS "+tables.Attribute)
 		_, _ = pool.Exec(cleanupCtx, "DROP TABLE IF EXISTS "+tables.Generation)
+		_, _ = pool.Exec(cleanupCtx, "DROP TABLE IF EXISTS "+promotionstate.Table(registry))
 	})
 }
 
