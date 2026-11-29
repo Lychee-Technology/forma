@@ -21,6 +21,9 @@ type Report struct {
 	Written map[Kind]int64
 	Cleared int64
 	Deleted int64
+	// Requeued counts the mirrored rows of a Republish target a backfill
+	// queued for the next flush without writing the column.
+	Requeued int64
 }
 
 func newReport(t Target, cleanup, adopt bool) Report {
@@ -50,6 +53,7 @@ func (r *Report) wrote(w pageWrites) {
 	}
 	r.Cleared += int64(len(w.clearIDs))
 	r.Deleted += int64(len(w.deleteIDs))
+	r.Requeued += int64(len(w.touchIDs))
 }
 
 // Unmirrored counts the rows Verify found whose column does not mirror the

@@ -38,7 +38,7 @@ func initSchema(ctx context.Context, runCtx *initRunContext, schemaID int16) (Sc
 		zap.Int16("schema_id", schemaID), zap.Int64("epoch", rec.Epoch), zap.String("state", string(rec.State)),
 		zap.Int64("generation", rec.Generation), zap.Int("batch_size", batchSize))
 
-	writer, err := newPublicationWriter(runCtx.cfg, runCtx.db, runCtx.store, 0, batchSize)
+	writer, err := newPublicationWriter(runCtx.cfg, runCtx.db, runCtx.store, 0, batchSize, runCtx.schemaRegistry)
 	if err != nil {
 		return SchemaInit{}, fmt.Errorf("cdc init: %w", err)
 	}

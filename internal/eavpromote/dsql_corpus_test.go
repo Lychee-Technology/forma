@@ -11,7 +11,7 @@ import (
 
 // TestDSQLCorpus exports the promotion's statements for the DSQL lint gate
 // (#740): a page of candidates with and without the cursor, the guard-row
-// lock, the read of a page, and the four writes.
+// lock, the read of a page, and the five writes.
 func TestDSQLCorpus(t *testing.T) {
 	tables := Tables{EntityMain: "entity_main", EAV: "eav_data", ChangeLog: "change_log"}
 	target := statusTarget()
@@ -34,6 +34,10 @@ func TestDSQLCorpus(t *testing.T) {
 		{file + "BuildClearStatement", func() (string, []any, error) { return BuildClearStatement(tables, target, ids, 1) }},
 		{file + "BuildStampStatement", func() (string, []any, error) {
 			query, args := BuildStampStatement(tables, target, ids, []int64{1}, []*int64{nil})
+			return query, args, nil
+		}},
+		{file + "BuildTouchStatement", func() (string, []any, error) {
+			query, args := BuildTouchStatement(tables, target, ids, 1)
 			return query, args, nil
 		}},
 		{file + "BuildDeleteStatement", func() (string, []any, error) {

@@ -45,7 +45,11 @@ func newSchemaFlushContext(ctx context.Context, p flushContextParams) (*schemaFl
 	if err != nil {
 		return nil, fmt.Errorf("cdc flush schema lock: %w", err)
 	}
-	writer, err := newPublicationWriter(cfg, p.db, p.store, cfg.BatchSize, 0)
+	writer, err := newPublicationWriter(cfg, p.db, p.store, cfg.BatchSize, 0, p.schemaRegistry)
+	if err != nil {
+		return nil, fmt.Errorf("cdc flush: %w", err)
+	}
+	fence, err := promotionFence(cfg, p.schemaRegistry)
 	if err != nil {
 		return nil, fmt.Errorf("cdc flush: %w", err)
 	}
@@ -68,5 +72,6 @@ func newSchemaFlushContext(ctx context.Context, p flushContextParams) (*schemaFl
 		dryRun:         p.dryRun,
 		logger:         logger,
 		schemaRegistry: p.schemaRegistry,
+		fence:          fence,
 	}, nil
 }

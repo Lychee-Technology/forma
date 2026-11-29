@@ -22,6 +22,7 @@ import (
 
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/manifestv2"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/publication"
 	"github.com/lychee-technology/forma/internal/schemalease"
 	"github.com/lychee-technology/forma/internal/testdb"
@@ -50,6 +51,9 @@ type wiredFixture struct {
 	store  *manifestv2.FSStore
 	duck   *DuckExporter
 	logger *zap.Logger
+	// registry names the schema registry table whose promotion state the
+	// run's marks check (CDCConfig.SchemaRegistryTable, #742).
+	registry string
 	// noCallerEpochs leaves CDCConfig.RegistryEpochs unset, where the
 	// fixture otherwise reads them as a caller does before loading its
 	// registry (callerEpochs).
@@ -83,9 +87,11 @@ func newWiredFixture(t *testing.T) *wiredFixture {
 		logger: zaptest.NewLogger(t),
 	}
 	t.Cleanup(func() { _ = f.db.Close() })
-	ddl := append(publication.Statements(engine, storage.EntityMain), schemalease.StatementFor(storage.EntityMain))
+	f.registry = storage.EntityMain + "_registry"
+	ddl := append(publication.Statements(engine, storage.EntityMain), schemalease.StatementFor(storage.EntityMain), promotionstate.Statement(f.registry))
 	t.Cleanup(func() {
-		for _, table := range []string{f.tables.Record, f.tables.Generation, f.tables.Epoch, f.tables.Storage, schemalease.Table(storage.EntityMain)} {
+		for _, table := range []string{f.tables.Record, f.tables.Generation, f.tables.Epoch, f.tables.Storage, schemalease.Table(storage.EntityMain),
+			promotionstate.Table(f.registry)} {
 			_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table)
 		}
 	})
@@ -95,7 +101,7 @@ func newWiredFixture(t *testing.T) *wiredFixture {
 	}
 	f.cfg = CDCConfig{
 		ChangeLogTable: storage.ChangeLog, EntityMainTable: storage.EntityMain, EAVDataTable: storage.EAVData,
-		Engine: engine, S3Prefix: "data", MinRecords: 1, MaxAgeMs: 1,
+		Engine: engine, S3Prefix: "data", MinRecords: 1, MaxAgeMs: 1, SchemaRegistryTable: f.registry,
 	}.WithDefaults()
 	duck, err := NewDuckExporter(ctx, f.cfg, "", "", "", f.logger)
 	require.NoError(t, err)

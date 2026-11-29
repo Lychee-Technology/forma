@@ -176,7 +176,7 @@ func writePage(ctx context.Context, db DB, tables Tables, t Target, ids []uuid.U
 	for _, r := range rows {
 		v := Judge(t, r)
 		report.judged(v)
-		w.add(v, report.cleanup, opts.Adopt)
+		w.add(v, report.cleanup, opts.Adopt, t.Republish)
 	}
 	if err := w.apply(ctx, tx, tables, t, opts.nowMillis()); err != nil {
 		return err
@@ -194,6 +194,7 @@ type pageWrites struct {
 	setImages []any
 	set       map[Kind]int64
 	clearIDs  []uuid.UUID
+	touchIDs  []uuid.UUID
 	deleteIDs []uuid.UUID
 }
 
@@ -201,8 +202,9 @@ type pageWrites struct {
 // Missing or Differs row and clears a Stray one. A cleanup deletes the
 // record of a Mirrored row, and with adopt writes a Missing row's image
 // and deletes its record too; it never writes a Differs row, whose column
-// is the attribute's value.
-func (w *pageWrites) add(v Verdict, cleanup, adopt bool) {
+// is the attribute's value. A backfill of a Republish target also queues a
+// Mirrored row that holds a record, whose published copy lacks the value.
+func (w *pageWrites) add(v Verdict, cleanup, adopt, republish bool) {
 	if w.set == nil {
 		w.set = make(map[Kind]int64)
 	}
@@ -212,6 +214,8 @@ func (w *pageWrites) add(v Verdict, cleanup, adopt bool) {
 		w.set[v.Kind]++
 	case !cleanup && v.Kind == Stray:
 		w.clearIDs = append(w.clearIDs, v.Row.RowID)
+	case !cleanup && republish && v.Kind == Mirrored && len(v.Row.Records) > 0:
+		w.touchIDs = append(w.touchIDs, v.Row.RowID)
 	case cleanup && v.Kind == Mirrored && len(v.Row.Records) > 0:
 		w.deleteIDs = append(w.deleteIDs, v.Row.RowID)
 	case cleanup && adopt && v.Kind == Missing:
@@ -243,6 +247,12 @@ func (w pageWrites) apply(ctx context.Context, tx execer, tables Tables, t Targe
 		}
 		if err := stamps.collect(ctx, tx, query, args); err != nil {
 			return fmt.Errorf("clear %d stray value(s) of %s: %w", len(w.clearIDs), t, err)
+		}
+	}
+	if len(w.touchIDs) > 0 {
+		query, args := BuildTouchStatement(tables, t, w.touchIDs, nowMillis)
+		if err := stamps.collect(ctx, tx, query, args); err != nil {
+			return fmt.Errorf("queue %d mirrored row(s) of %s for republishing: %w", len(w.touchIDs), t, err)
 		}
 	}
 	if len(stamps.ids) > 0 {

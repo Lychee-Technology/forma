@@ -54,6 +54,15 @@ func (c *schemaFlushContext) flushUnderLock(ctx context.Context, schemaID int16)
 		c.logger.Sugar().Infow("skip flush: thresholds not met", "schema_id", schemaID, "cnt", cnt, "oldest", oldest)
 		return nil
 	}
+	refusal, err := c.fenced(ctx, schemaID)
+	if err != nil {
+		return err
+	}
+	if refusal != "" {
+		c.logger.Sugar().Infow("skip flush: an EAV-to-bound promotion's fence holds the schema's entries for the promoted declaration",
+			"schema_id", schemaID, "reason", refusal)
+		return nil
+	}
 	if c.dryRun {
 		// Decided before the first side effect: no export, no staged object
 		// or manifest, no record change and no mark (#180). Log the work a

@@ -127,6 +127,17 @@ RETURNING %[3]s`, sqlutil.SanitizeIdentifier(tables.EntityMain), col, stampColum
 	return query, []any{t.SchemaID, rowIDs, nowMillis}, nil
 }
 
+// BuildTouchStatement renders the version advance of each listed row with
+// nothing else changed, returning the version as BuildSetStatement does: a
+// backfill queues a mirrored row of a Republish target this way, since its
+// published copy was exported while the attribute was retired and lacks it.
+func BuildTouchStatement(tables Tables, t Target, rowIDs []uuid.UUID, nowMillis int64) (string, []any) {
+	query := fmt.Sprintf(`UPDATE %[1]s AS m SET ltbase_updated_at = GREATEST($3, m.ltbase_updated_at + 1)
+WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id IN (SELECT u.r FROM unnest($2::uuid[]) AS u(r))
+RETURNING %[2]s`, sqlutil.SanitizeIdentifier(tables.EntityMain), stampColumns)
+	return query, []any{t.SchemaID, rowIDs, nowMillis}
+}
+
 // BuildStampStatement renders the change_log entry of each row a page
 // wrote, at the version its write returned: the slot-0 upsert every writer
 // makes (internal's upsertChangeLog), so the next flush exports the row

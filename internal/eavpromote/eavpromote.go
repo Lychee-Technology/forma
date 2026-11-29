@@ -108,6 +108,15 @@ type Target struct {
 	// Meta is the attribute as the binding declares it: id, name, type and
 	// column binding.
 	Meta forma.AttributeMetadata
+	// Republish marks a promotion of an attribute the active generation
+	// records retired. A retired attribute is not exported, so the
+	// published copy of every row that holds a record of it lacks the
+	// value, even where the column already mirrors it. Every backfill pass
+	// therefore queues each such row for the next flush, mirrored or not,
+	// and the promotion's write fence keeps those entries dirty until the
+	// binding is active (cdcv2.Config.Fence), so the flush that consumes
+	// them exports the column (R2-F3).
+	Republish bool
 }
 
 // String names the target as every report and refusal does.
@@ -180,7 +189,9 @@ func Pending(plan schemaledger.Plan, active schemaledger.Generation) []Target {
 		if old.ValueType != next.ValueType || old.Name != next.Name {
 			continue
 		}
-		targets = append(targets, targetOf(plan.SchemaName, plan.SchemaID, next))
+		t := targetOf(plan.SchemaName, plan.SchemaID, next)
+		t.Republish = old.Retired
+		targets = append(targets, t)
 	}
 	return targets
 }

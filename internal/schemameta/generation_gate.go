@@ -47,6 +47,11 @@ func (r *trackedRegistry) LoadedContentHash(schemaID int16) (string, bool) {
 	return h, ok
 }
 
+// SchemaRegistryTable names the schema registry table the registry was
+// gated against: the promotion state a CDC run's marks check lives beside
+// it (#742).
+func (r *trackedRegistry) SchemaRegistryTable() string { return r.schemaTable }
+
 // LoadedGeneration implements schemaledger.Tracker.
 func (r *trackedRegistry) LoadedGeneration(schemaID int16) (int64, bool) {
 	n, ok := r.generations[schemaID]

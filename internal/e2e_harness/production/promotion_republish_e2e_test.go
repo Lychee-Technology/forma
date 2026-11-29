@@ -9,6 +9,7 @@ import (
 	forma "github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/compaction"
 	"github.com/lychee-technology/forma/internal/eavpromote"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 )
 
@@ -112,6 +113,79 @@ func TestPromotionBackfillRepublishesARowFlushedWhileItsAttributeWasRetired(t *t
 
 	mustFlush(ctx, t, lc.env)
 	lc.check(ctx, t, "promoted and flushed")
+
+	res, err := lc.env.RunCompactionWith(ctx, lc.schema, CompactionOverrides{TargetBaseSizeBytes: 1})
+	requireCompaction(t, "promotion to base", res, err, compaction.PromotionApplied)
+	lc.check(ctx, t, "promoted and compacted into base")
+}
+
+// TestPromotionRepublishWorkSurvivesAFlushBeforeTheApply (R2-F3): the
+// backfill queues the rows of an attribute reactivated after its
+// retirement while the old declaration, which still retires it, is active.
+// A flush between the backfill and the apply would export those rows
+// without the attribute and consume their entries. The promotion's write
+// fence holds the flush's marks back, so the entries stay dirty, and the
+// first flush after the activation exports them from the column. Every
+// route then answers the value through that flush and through compaction.
+func TestPromotionRepublishWorkSurvivesAFlushBeforeTheApply(t *testing.T) {
+	ctx := context.Background()
+	v1 := writeSimpleSchemaDir(t, backfillProps, backfillV1Attrs)
+	retired := writeSimpleSchemaDir(t, republishRetiredProps, republishRetiredAttrs)
+	v2 := writeSimpleSchemaDir(t, backfillProps, backfillV2Attrs)
+	lc := &promotionLifecycle{env: NewEnv(t, SharedCluster(t), WithSchemaDir(v1)), schema: DefaultSchemaFixtures()[0]}
+	lc.create(ctx, t, "written before the retirement", "r-1", 1)
+	if err := lc.env.EvolveSchema(ctx, retired); err != nil {
+		t.Fatalf("retire status: %v", err)
+	}
+	mustFlush(ctx, t, lc.env)
+
+	seq, err := promotionstate.Freeze(ctx, lc.env.Pool, forma.EnginePostgreSQL, lc.env.Tables.SchemaRegistry, lc.schema.ID)
+	if err != nil {
+		t.Fatalf("fence the schema's writers: %v", err)
+	}
+	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData, ChangeLog: lc.env.Tables.ChangeLog}
+	for _, target := range lc.pending(ctx, t, v2) {
+		report, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL})
+		if err != nil {
+			t.Fatalf("backfill %s: %v", target, err)
+		}
+		if target.Republish && report.Requeued+report.Written[eavpromote.Missing] == 0 {
+			t.Fatalf("%s: the backfill queued no row of a reactivated attribute: %s", target, report.Summary())
+		}
+	}
+
+	// The flush between the backfill and the apply runs on the declaration
+	// that still retires status.
+	flush, err := lc.env.RunFlush(ctx)
+	if err != nil {
+		t.Fatalf("flush before the apply: %v", err)
+	}
+	if flush.UnflushedAfter == 0 {
+		t.Fatal("a flush under the promotion's fence consumed the rows the backfill queued")
+	}
+
+	if err := lc.env.EvolveSchema(ctx, v2); err != nil {
+		t.Fatalf("evolve to the promoted declaration: %v", err)
+	}
+	active, ok, err := schemaledger.ReadActive(ctx, lc.env.Pool, lc.env.Tables.SchemaRegistry, lc.schema.ID)
+	if err != nil || !ok {
+		t.Fatalf("read the active generation: ok=%t err=%v", ok, err)
+	}
+	tx, err := lc.env.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the activation: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := promotionstate.Activate(ctx, tx, lc.env.Tables.SchemaRegistry, lc.schema.ID, active.Number, seq); err != nil {
+		t.Fatalf("activate generation %d: %v", active.Number, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit the activation: %v", err)
+	}
+	lc.check(ctx, t, "promoted, its republish work still queued")
+
+	mustFlush(ctx, t, lc.env)
+	lc.check(ctx, t, "promoted and flushed after the activation")
 
 	res, err := lc.env.RunCompactionWith(ctx, lc.schema, CompactionOverrides{TargetBaseSizeBytes: 1})
 	requireCompaction(t, "promotion to base", res, err, compaction.PromotionApplied)

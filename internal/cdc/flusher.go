@@ -227,6 +227,9 @@ type schemaFlushContext struct {
 	// locker is the per-schema lock of the run's database engine; nil takes
 	// the PostgreSQL advisory lock.
 	locker SchemaLocker
+	// fence is the promotion fence the run's marks check (promotionFence);
+	// nil checks nothing.
+	fence func(context.Context, *sql.Tx, int16) error
 	// flushed collects what each schema published, for the run's report.
 	flushed         []SchemaFlush
 	processSchemaFn func(context.Context, int16) error

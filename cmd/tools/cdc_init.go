@@ -173,6 +173,7 @@ func runCDCInit(ctx context.Context, args []string) error {
 		return err
 	}
 	cfg.RegistryEpochs = epochs
+	cfg.SchemaRegistryTable = opts.registry.table
 
 	s3Client, err := toolCDCObjectClientFn(ctx, cfg.S3Region, cfg.S3Endpoint, cfg.S3UsePath)
 	if err != nil {

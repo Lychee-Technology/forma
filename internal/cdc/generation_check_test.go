@@ -16,6 +16,8 @@ import (
 type trackingRegistry struct {
 	forma.SchemaRegistry
 	active int64
+	// loaded is the generation the registry started on; 0 means 1.
+	loaded int64
 }
 
 func (r *trackingRegistry) GetSchemaAttributeCacheByID(int16) (string, forma.SchemaAttributeCache, error) {
@@ -24,7 +26,9 @@ func (r *trackingRegistry) GetSchemaAttributeCacheByID(int16) (string, forma.Sch
 	}), nil
 }
 
-func (r *trackingRegistry) LoadedGeneration(schemaID int16) (int64, bool) { return 1, schemaID == 7 }
+func (r *trackingRegistry) LoadedGeneration(schemaID int16) (int64, bool) {
+	return max(r.loaded, 1), schemaID == 7
+}
 
 func (r *trackingRegistry) ActiveGeneration(context.Context, int16) (int64, bool, error) {
 	return r.active, true, nil

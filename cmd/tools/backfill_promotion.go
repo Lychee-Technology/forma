@@ -169,6 +169,10 @@ func backfillPromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerTool
 		if !run.DryRun {
 			fmt.Fprintf(out, "  wrote %d image(s) into a NULL column, overwrote %d other value(s), cleared %d stray value(s)\n",
 				report.Written[eavpromote.Missing], report.Written[eavpromote.Differs], report.Cleared)
+			if report.Requeued > 0 {
+				fmt.Fprintf(out, "  queued %d mirrored row(s) for the next flush: the attribute was retired, so their published copy lacks it\n",
+					report.Requeued)
+			}
 			if report, err = eavpromote.Verify(ctx, pool, opts.promotionTables(), t); err != nil {
 				return fmt.Errorf("verify %s: %w", t, err)
 			}

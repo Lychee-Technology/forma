@@ -104,6 +104,15 @@ type CDCConfig struct {
 	// about it. Read them with ReadRegistryEpochs before loading the
 	// registry, and again whenever the registry is loaded again.
 	RegistryEpochs map[int16]int64
+
+	// SchemaRegistryTable names the schema registry table the run's schemas
+	// are registered in. Its promotion state (#742) decides whether the
+	// run's marks may consume change_log entries: none while an
+	// EAV-to-bound promotion of the schema is backfilled, and none from a
+	// run on a generation a promotion superseded. Empty takes the name from
+	// a registry that knows it (the gated file registry); a run on a gated
+	// registry that cannot name it is refused.
+	SchemaRegistryTable string
 }
 
 // CompactionConfig controls Base/Delta maintenance.

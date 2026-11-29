@@ -168,6 +168,7 @@ func runCDCFlush(ctx context.Context, args []string) error {
 			return err
 		}
 		registry, cfg.RegistryEpochs = reg, epochs
+		cfg.SchemaRegistryTable = opts.registry.table
 	}
 
 	s3Client, err := toolCDCObjectClientFn(ctx, cfg.S3Region, cfg.S3Endpoint, cfg.S3UsePath)

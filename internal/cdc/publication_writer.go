@@ -132,7 +132,10 @@ func resolveS3Client(provided S3Client, fallback *s3.Client) S3Client {
 // the layout of cfg.S3Prefix. batchSize is a flush's batch (0 for an init,
 // which marks only in handoff chunks), initBatchSize the rows one init export
 // snapshot reads and one base object holds (0 for a flush).
-func newPublicationWriter(cfg CDCConfig, db *sql.DB, store manifestv2.Store, batchSize, initBatchSize int) (*cdcv2.Writer, error) {
+// registry is the run's schema registry, whose promotion fence the writer's
+// marks check (promotionFence).
+func newPublicationWriter(cfg CDCConfig, db *sql.DB, store manifestv2.Store, batchSize, initBatchSize int,
+	registry forma.SchemaRegistry) (*cdcv2.Writer, error) {
 	cache, err := manifestv2.NewCache(store, manifestCacheEntries)
 	if err != nil {
 		return nil, fmt.Errorf("build the manifest cache: %w", err)
@@ -152,6 +155,11 @@ func newPublicationWriter(cfg CDCConfig, db *sql.DB, store manifestv2.Store, bat
 		BatchSize:     batchSize,
 		InitBatchSize: initBatchSize,
 	}
+	fence, err := promotionFence(cfg, registry)
+	if err != nil {
+		return nil, fmt.Errorf("build the V2 publication writer: %w", err)
+	}
+	wcfg.Fence = fence
 	if hook := cfg.PublishFailpoint; hook != nil {
 		wcfg.Failpoint = func(ctx context.Context, p cdcv2.Point) error { return hook(ctx, string(p)) }
 	}

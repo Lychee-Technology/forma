@@ -126,6 +126,15 @@ type Config struct {
 	// can hit (Point). An error it answers fails the step there, as the
 	// fault would. Tests inject faults through it; production leaves it nil.
 	Failpoint func(context.Context, Point) error
+	// Fence, when set, is called in every transaction that marks
+	// change_log entries flushed (a flush's publication, an init's
+	// handoff), before the marks, for the schema it marks. An error fails
+	// the transaction, which then marks nothing. cdc-flush and cdc-init
+	// set it to the EAV-to-bound promotion's write fence (#742): while a
+	// promotion is backfilled, the rows it queued must stay dirty until
+	// the promoted declaration is active, and a run on a generation the
+	// promotion superseded must not mark them consumed.
+	Fence func(ctx context.Context, tx *sql.Tx, schemaID int16) error
 }
 
 // Writer publishes the generations of one deployment's schemas.
