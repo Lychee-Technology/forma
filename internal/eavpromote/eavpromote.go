@@ -26,7 +26,10 @@
 //     attribute to another, #741), so the record is the value and whatever
 //     the column held belongs to nobody; once the binding activates, every
 //     value in the column reads as the attribute. The eav_data records stay,
-//     so a process still on the old declaration keeps reading them.
+//     so a process still on the old declaration keeps reading them. Each
+//     page writes only while the freeze its pass started under is in force
+//     (Options.Freeze): a pass still running when the fence is lowered
+//     stops, so it never judges against a column a writer has since owned.
 //  3. apply-schema records the binding only when the schema is frozen and
 //     drained, a backfill pass completed under that freeze, and Verify finds
 //     every row mirrored, in the transaction that records the generation,
@@ -67,11 +70,12 @@ import (
 // BatchSize bounds the rows one transaction judges and writes, under Aurora
 // DSQL's 3,000-row transaction limit (#692): a row's guard row, its column
 // update (which advances its version), its change_log entry and its
-// record's delete are four row changes.
+// record's delete are four row changes, and a backfill page also writes the
+// schema's promotion state row (promotionstate.Hold).
 const BatchSize = 500
 
-// MaxBatchSize is the largest batch a run accepts: four row changes per row
-// stay under DSQL's 3,000.
+// MaxBatchSize is the largest batch a run accepts: four row changes per row,
+// and the state row, stay under DSQL's 3,000.
 const MaxBatchSize = 749
 
 // Tables names the tables a promotion reads and writes. ChangeLog is needed

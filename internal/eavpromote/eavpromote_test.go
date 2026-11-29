@@ -146,3 +146,17 @@ func TestOptionsRefuseABatchOverTheDSQLRowLimit(t *testing.T) {
 		t.Fatalf("default batch = %d, %v", n, err)
 	}
 }
+
+// TestBackfillRefusesToWriteWithoutAFreeze: a backfill that writes holds
+// the freeze it runs under on every page (R4-F1), so one given none, or
+// half of one, refuses before it reads a row; a dry run writes nothing and
+// needs none.
+func TestBackfillRefusesToWriteWithoutAFreeze(t *testing.T) {
+	tables := Tables{EntityMain: "entity_main", EAV: "eav_data", ChangeLog: "change_log"}
+	for _, freeze := range []Freeze{{}, {Registry: "schema_registry"}, {Seq: 1}} {
+		_, err := Backfill(t.Context(), nil, tables, statusTarget(), Options{Engine: forma.EnginePostgreSQL, Freeze: freeze})
+		if err == nil || !strings.Contains(err.Error(), "only under the schema's write fence") {
+			t.Fatalf("a backfill under %+v = %v, want a refusal naming the write fence", freeze, err)
+		}
+	}
+}

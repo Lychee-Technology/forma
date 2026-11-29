@@ -161,7 +161,9 @@ func backfillPromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerTool
 	var left int64
 	unmirrored := make(map[int16]int64)
 	for _, t := range targets {
-		report, err := eavpromote.Backfill(ctx, pool, opts.promotionTables(), t, run)
+		pass := run
+		pass.Freeze = eavpromote.Freeze{Registry: opts.schemaTable, Seq: seqs[t.SchemaID]}
+		report, err := eavpromote.Backfill(ctx, pool, opts.promotionTables(), t, pass)
 		if err != nil {
 			return fmt.Errorf("backfill %s: %w", t, err)
 		}

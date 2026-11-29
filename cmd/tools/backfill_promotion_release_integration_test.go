@@ -20,6 +20,12 @@ import (
 // judged under is no longer in force. It fails and rolls back, so the
 // binding never activates over the column the write left stale. The next
 // backfill pass then mirrors the write, and the apply activates.
+//
+// On PostgreSQL the judgement holds the state row (promotionstate.Armed),
+// so a release waits for the apply instead
+// (TestAReleaseDuringTheApplysJudgementWaitsForIt). On Aurora DSQL reads
+// hold nothing and the release commits; the test models that by judging in
+// a transaction it ends before the release, and activating in another.
 func TestApplyRollsBackWhenItsFenceIsReleasedDuringIt(t *testing.T) {
 	for _, refreeze := range []bool{false, true} {
 		t.Run(fmt.Sprintf("refreeze=%t", refreeze), func(t *testing.T) {
@@ -33,13 +39,13 @@ func TestApplyRollsBackWhenItsFenceIsReleasedDuringIt(t *testing.T) {
 			}
 
 			opts := lt.promotionOpts(false)
-			tx, err := lt.pool.Begin(ctx)
+			judge, err := lt.pool.Begin(ctx)
 			if err != nil {
-				t.Fatalf("begin the apply: %v", err)
+				t.Fatalf("begin the apply's judgement: %v", err)
 			}
-			defer func() { _ = tx.Rollback(ctx) }()
 			armed := make(map[int16]int64)
-			plans, refusals, err := planSchemas(ctx, tx, opts, armed)
+			plans, refusals, err := planSchemas(ctx, judge, opts, armed)
+			_ = judge.Rollback(ctx)
 			if err != nil || len(refusals) != 0 || armed[100] == 0 {
 				t.Fatalf("the apply's judgement = %v, %v, armed %v; want every row mirrored under a freeze", refusals, err, armed)
 			}
@@ -63,6 +69,11 @@ func TestApplyRollsBackWhenItsFenceIsReleasedDuringIt(t *testing.T) {
 				}
 			}
 
+			tx, err := lt.pool.Begin(ctx)
+			if err != nil {
+				t.Fatalf("begin the activation: %v", err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
 			if _, err := recordPlans(ctx, tx, opts.schemaTable, plans, armed); !errors.Is(err, promotionstate.ErrNotFrozen) {
 				t.Fatalf("the activation after a release = %v, want ErrNotFrozen", err)
 			}
@@ -85,6 +96,51 @@ func TestApplyRollsBackWhenItsFenceIsReleasedDuringIt(t *testing.T) {
 			}
 			lt.requireRecorded(t, 2)
 		})
+	}
+}
+
+// TestAReleaseDuringTheApplysJudgementWaitsForIt (R4-F1): on PostgreSQL
+// the apply's judgement writes the state row before it reads a row
+// (promotionstate.Armed), so a --release that comes while the apply is
+// judging waits for it. The apply then activates under the freeze it
+// judged, and the release finds the fence down and lowers nothing.
+func TestAReleaseDuringTheApplysJudgementWaitsForIt(t *testing.T) {
+	lt := newPromotionTarget(t)
+	ctx := context.Background()
+	row := lt.seedMain(t, 100, nil)
+	lt.seedRecord(t, row, 3, strp("open"), nil)
+	lt.declare(t, promotionAfter...)
+	if out, err := lt.backfill(t, false); err != nil {
+		t.Fatalf("backfill: %v\n%s", err, out)
+	}
+	opts := lt.promotionOpts(false)
+	tx, err := lt.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the apply: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	armed := make(map[int16]int64)
+	plans, refusals, err := planSchemas(ctx, tx, opts, armed)
+	if err != nil || len(refusals) != 0 || armed[100] == 0 {
+		t.Fatalf("the apply's judgement = %v, %v, armed %v", refusals, err, armed)
+	}
+
+	done := make(chan error, 1)
+	var out bytes.Buffer
+	go func() { done <- releasePromotions(ctx, lt.pool, opts, &out) }()
+	lt.waitForLockWait(t, "frozen_at = 0")
+	if _, err := recordPlans(ctx, tx, opts.schemaTable, plans, armed); err != nil {
+		t.Fatalf("the activation after the judgement: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit the apply: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("release: %v\n%s", err, out.String())
+	}
+	requireContains(t, "release", out.String(), "nothing to release")
+	if s := lt.state(t); s.Frozen() || s.WriterFloor != 2 || lt.active(t, 100).Number != 2 {
+		t.Fatalf("after the apply and the release: %+v, generation %d", s, lt.active(t, 100).Number)
 	}
 }
 

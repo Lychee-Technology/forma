@@ -80,7 +80,7 @@ func TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier(t *testing.T) {
 	lc.update(ctx, t, cleared, forma.EntityOperation{UpdateOps: []forma.UpdateOp{forma.Unset("status")}})
 	lc.check(ctx, t, "EAV-only")
 
-	// The cutover, every writer stopped: the backfill, the apply's
+	// The cutover under the write fence: the backfill, the apply's
 	// verification, the apply, the restart on the new declaration.
 	targets := lc.pending(ctx, t, v2)
 	if len(targets) != 2 {
@@ -91,16 +91,9 @@ func TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier(t *testing.T) {
 		if report := lc.verify(ctx, t, tables, target); report.Unmirrored() == 0 {
 			t.Fatalf("%s: before the backfill no row mirrors, verification found %s", target, report.Summary())
 		}
-		if _, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL}); err != nil {
-			t.Fatalf("backfill %s: %v", target, err)
-		}
-		if report := lc.verify(ctx, t, tables, target); report.Unmirrored() != 0 {
-			t.Fatalf("%s: after the backfill %d row(s) do not mirror: %s", target, report.Unmirrored(), report.Summary())
-		}
 	}
-	if err := lc.env.EvolveSchema(ctx, v2); err != nil {
-		t.Fatalf("evolve to the promoted declaration: %v", err)
-	}
+	seq, _ := lc.backfillFor(ctx, t, v2)
+	lc.apply(ctx, t, v2, seq)
 	lc.check(ctx, t, "promoted, two rows unflushed")
 
 	mustFlush(ctx, t, lc.env)

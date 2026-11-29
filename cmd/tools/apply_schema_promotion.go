@@ -27,12 +27,17 @@ import (
 // the activation commits only while that freeze is still in force
 // (promotionstate.Activate), so a --release, or a release and a freeze
 // again, that commits during the apply makes it roll back rather than
-// activate over a row a writer changed after it was judged. Without it the
-// binding would activate over a NULL column on every row written before
-// it, and every route would read those rows without the attribute. A
+// activate over a row a writer changed after it was judged. Armed writes
+// the schema's state row in the apply's transaction before any row is
+// judged, as every backfill page does (promotionstate.Hold): a page still
+// writing commits before the judgement reads, and a later page finds the
+// fence the activation lowered and writes nothing (R4-F1). Without the
+// backfill the binding would activate over a NULL column on every row
+// written before it, and every route would read those rows without the
+// attribute. A
 // binding the ownership rule refuses is not judged: its column belongs to
 // another attribute, and the refusal already names it.
-func unbackfilledPromotions(ctx context.Context, q eavpromote.Querier, opts ledgerToolOptions,
+func unbackfilledPromotions(ctx context.Context, q pgx.Tx, opts ledgerToolOptions,
 	active schemaledger.Generation, plan schemaledger.Plan, armed map[int16]int64) ([]string, error) {
 	owned := make(map[int16]bool, len(plan.Columns))
 	for _, c := range plan.Columns {

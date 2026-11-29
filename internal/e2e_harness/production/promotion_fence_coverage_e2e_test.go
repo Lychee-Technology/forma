@@ -35,9 +35,7 @@ func (lc *promotionLifecycle) backfillFor(ctx context.Context, t *testing.T, sch
 	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData, ChangeLog: lc.env.Tables.ChangeLog}
 	targets := lc.pending(ctx, t, schemaDir)
 	for _, target := range targets {
-		if _, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL}); err != nil {
-			t.Fatalf("backfill %s: %v", target, err)
-		}
+		lc.backfillUnder(ctx, t, tables, target, seq)
 		if report := lc.verify(ctx, t, tables, target); report.Unmirrored() != 0 {
 			t.Fatalf("%s: %d row(s) do not mirror after the backfill: %s", target, report.Unmirrored(), report.Summary())
 		}
@@ -47,6 +45,20 @@ func (lc *promotionLifecycle) backfillFor(ctx context.Context, t *testing.T, sch
 		return promotionstate.MarkBackfilled(ctx, tx, registry, lc.schema.ID, seq, key)
 	})
 	return seq, key
+}
+
+// backfillUnder runs one backfill pass of target under freeze seq, which
+// each of its pages holds (eavpromote.Options.Freeze), and answers its
+// report.
+func (lc *promotionLifecycle) backfillUnder(ctx context.Context, t *testing.T, tables eavpromote.Tables, target eavpromote.Target,
+	seq int64) eavpromote.Report {
+	t.Helper()
+	report, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL,
+		Freeze: eavpromote.Freeze{Registry: lc.env.Tables.SchemaRegistry, Seq: seq}})
+	if err != nil {
+		t.Fatalf("backfill %s: %v", target, err)
+	}
+	return report
 }
 
 // schemaTx is the transaction the promotion state is written in.

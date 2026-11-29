@@ -21,7 +21,11 @@
 //  2. Backfill, with no writer of the schema left. A pass that leaves every
 //     row mirrored records the freeze it ran under and the promotions it
 //     covered (MarkBackfilled); each Freeze that raises a lowered fence
-//     numbers a new freeze (FreezeSeq).
+//     numbers a new freeze (FreezeSeq). Every page of a pass holds the
+//     freeze it started under (Hold): it writes the state row, as Release,
+//     Activate, Freeze and the apply's judgement (Armed) do, so it commits
+//     only while that freeze is in force, and a pass that outlives it
+//     writes nothing more.
 //  3. Activate (apply-schema): in the transaction that records the new
 //     generation, after verifying every row against the column under a
 //     freeze a pass over the very promotions it activates completed in

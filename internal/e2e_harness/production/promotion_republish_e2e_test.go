@@ -94,22 +94,11 @@ func TestPromotionBackfillRepublishesARowFlushedWhileItsAttributeWasRetired(t *t
 	}
 	mustFlush(ctx, t, lc.env)
 
-	targets := lc.pending(ctx, t, v2)
-	if len(targets) != 2 {
+	if targets := lc.pending(ctx, t, v2); len(targets) != 2 {
 		t.Fatalf("pending promotions = %v, want status (retired) and rank", targets)
 	}
-	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData, ChangeLog: lc.env.Tables.ChangeLog}
-	for _, target := range targets {
-		if _, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL}); err != nil {
-			t.Fatalf("backfill %s: %v", target, err)
-		}
-		if report := lc.verify(ctx, t, tables, target); report.Unmirrored() != 0 {
-			t.Fatalf("%s: after the backfill %d row(s) do not mirror: %s", target, report.Unmirrored(), report.Summary())
-		}
-	}
-	if err := lc.env.EvolveSchema(ctx, v2); err != nil {
-		t.Fatalf("evolve to the promoted declaration: %v", err)
-	}
+	seq, _ := lc.backfillFor(ctx, t, v2)
+	lc.apply(ctx, t, v2, seq)
 	lc.check(ctx, t, "promoted, unflushed")
 
 	mustFlush(ctx, t, lc.env)
@@ -146,10 +135,7 @@ func TestPromotionRepublishWorkSurvivesAFlushBeforeTheApply(t *testing.T) {
 	}
 	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData, ChangeLog: lc.env.Tables.ChangeLog}
 	for _, target := range lc.pending(ctx, t, v2) {
-		report, err := eavpromote.Backfill(ctx, lc.env.Pool, tables, target, eavpromote.Options{Engine: forma.EnginePostgreSQL})
-		if err != nil {
-			t.Fatalf("backfill %s: %v", target, err)
-		}
+		report := lc.backfillUnder(ctx, t, tables, target, seq)
 		if target.Republish && report.Requeued+report.Written[eavpromote.Missing] == 0 {
 			t.Fatalf("%s: the backfill queued no row of a reactivated attribute: %s", target, report.Summary())
 		}

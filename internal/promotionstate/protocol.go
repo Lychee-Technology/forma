@@ -84,8 +84,22 @@ func Remaining(ctx context.Context, q Querier, registry string, schemaID int16) 
 // one over another declaration of the schema, under the same freeze, never
 // queued the rows of a promotion it did not cover, so it arms nothing else
 // (R3-F2).
-func Armed(ctx context.Context, q Querier, registry string, schemaID int16, covered string) (int64, error) {
-	left, frozen, err := Remaining(ctx, q, registry, schemaID)
+//
+// It first writes the schema's state row in tx, the apply's transaction,
+// as Hold does, so the apply and every backfill page serialize on that row
+// (R4-F1): on PostgreSQL a page that holds the freeze commits before the
+// apply judges a row, and every later page waits for the apply and then
+// finds the fence it lowered; on Aurora DSQL, of the apply and a page that
+// overlap it, the one that commits second fails.
+func Armed(ctx context.Context, tx Execer, registry string, schemaID int16, covered string) (int64, error) {
+	tag, err := tx.Exec(ctx, lockSQL(registry), schemaID)
+	if err != nil {
+		return 0, readError(registry, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return 0, fmt.Errorf("schema id %d is not frozen: %w", schemaID, ErrNotFrozen)
+	}
+	left, frozen, err := Remaining(ctx, tx, registry, schemaID)
 	if err != nil {
 		return 0, err
 	}
@@ -96,7 +110,7 @@ func Armed(ctx context.Context, q Querier, registry string, schemaID int16, cove
 		return 0, fmt.Errorf("schema id %d was frozen too recently: a write that began before the freeze can commit for %s more: %w",
 			schemaID, left.Round(time.Second), ErrNotFrozen)
 	}
-	state, err := Read(ctx, q, registry, schemaID)
+	state, err := Read(ctx, tx, registry, schemaID)
 	if err != nil {
 		return 0, err
 	}
@@ -150,6 +164,31 @@ func MarkBackfilled(ctx context.Context, tx Execer, registry string, schemaID in
 	if tag.RowsAffected() != 1 {
 		return fmt.Errorf("schema id %d: the fence the backfill pass ran under (freeze %d) was lowered or raised again during it: %w",
 			schemaID, seq, ErrNotFrozen)
+	}
+	return nil
+}
+
+// Hold answers ErrNotFrozen unless freeze seq of schemaID is in force, and
+// keeps it in force until tx, a backfill page's transaction, ends: it
+// writes the schema's state row, which Release, Activate, Freeze and the
+// apply's judgement (Armed) write too. On PostgreSQL the write holds the
+// row's lock until tx ends, so a release or an activation that comes later
+// waits for the page, and one that committed first makes the write match
+// no row (under READ COMMITTED it re-reads the row it waited for). On
+// Aurora DSQL, of tx and a release or an activation committed after tx
+// began, the one that commits second fails. A page that holds the freeze
+// before it takes its row locks therefore commits only while the freeze its
+// pass started under is still in force: once an apply activates the
+// binding, or a release lowers the fence, no page of that pass writes again
+// over a row a writer may since have changed (R4-F1).
+func Hold(ctx context.Context, tx Execer, registry string, schemaID int16, seq int64) error {
+	tag, err := tx.Exec(ctx, holdSQL(registry), schemaID, seq)
+	if err != nil {
+		return fmt.Errorf("hold the freeze of schema id %d: %w", schemaID, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("schema id %d: the fence the backfill pass ran under (freeze %d) was lowered, by an activation or a "+
+			"release, or raised again since it started; the pass wrote nothing more: %w", schemaID, seq, ErrNotFrozen)
 	}
 	return nil
 }
@@ -215,6 +254,19 @@ func remainingSQL(registry string) string {
 func backfilledSQL(registry string) string {
 	return fmt.Sprintf("UPDATE %s SET backfilled_seq = freeze_seq, backfilled_targets = $3 WHERE schema_id = $1 AND frozen_at <> 0 AND freeze_seq = $2",
 		Table(registry))
+}
+
+// holdSQL writes the state row of a freeze still in force, changing
+// nothing: the write is what serializes a backfill page with a release, an
+// activation and a freeze (Hold).
+func holdSQL(registry string) string {
+	return fmt.Sprintf("UPDATE %s SET freeze_seq = freeze_seq WHERE schema_id = $1 AND frozen_at <> 0 AND freeze_seq = $2", Table(registry))
+}
+
+// lockSQL writes the state row of a raised fence, changing nothing, for the
+// apply's judgement (Armed).
+func lockSQL(registry string) string {
+	return fmt.Sprintf("UPDATE %s SET freeze_seq = freeze_seq WHERE schema_id = $1 AND frozen_at <> 0", Table(registry))
 }
 
 func releaseSQL(registry string) string {

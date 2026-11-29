@@ -11,6 +11,7 @@ import (
 
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/model"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 )
 
 // Options configures a run.
@@ -30,6 +31,22 @@ type Options struct {
 	Engine forma.DatabaseEngine
 	// Now is the clock a page's version advance reads, time.Now when nil.
 	Now func() time.Time
+	// Freeze is the write fence a backfill that writes runs under, which
+	// it refuses to run without. Every page holds it in its own
+	// transaction before it takes a row lock (promotionstate.Hold), so a
+	// page commits only while that very freeze is in force: once an
+	// activation or a release lowers it, or a freeze after a release
+	// replaces it, the pass stops before its next page writes (R4-F1).
+	Freeze Freeze
+}
+
+// Freeze names the write fence a backfill runs under.
+type Freeze struct {
+	// Registry is the schema registry table the promotion state is named
+	// after (promotionstate.Table).
+	Registry string
+	// Seq is the FreezeSeq promotionstate.Freeze answered.
+	Seq int64
 }
 
 func (o Options) nowMillis() int64 {
@@ -106,6 +123,10 @@ func run(ctx context.Context, db DB, tables Tables, t Target, opts Options, clea
 	if opts.DryRun && !cleanup {
 		return Verify(ctx, db, tables, t)
 	}
+	if !cleanup && (opts.Freeze.Registry == "" || opts.Freeze.Seq == 0) {
+		return Report{}, fmt.Errorf("%s: a backfill writes only under the schema's write fence, and none was given: "+
+			"freeze the schema first (promotionstate.Freeze)", t)
+	}
 	report := newReport(t, cleanup, opts.Adopt)
 	err = walk(ctx, db, tables, t, batch, cleanup, func(ids []uuid.UUID) error {
 		if opts.DryRun {
@@ -155,15 +176,22 @@ func walk(ctx context.Context, q Querier, tables Tables, t Target, batch int, re
 	}
 }
 
-// writePage judges and writes one page in its own transaction: it takes the
-// rows' write locks, reads them, and writes what the page's verdicts call
-// for, queuing each row it changes for the next flush.
+// writePage judges and writes one page in its own transaction: a
+// backfill's page first holds the freeze its pass runs under
+// (promotionstate.Hold), then it takes the rows' write locks, reads them,
+// and writes what the page's verdicts call for, queuing each row it changes
+// for the next flush.
 func writePage(ctx context.Context, db DB, tables Tables, t Target, ids []uuid.UUID, opts Options, report *Report) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin a page of %s: %w", t, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if !report.cleanup {
+		if err := promotionstate.Hold(ctx, tx, opts.Freeze.Registry, t.SchemaID, opts.Freeze.Seq); err != nil {
+			return fmt.Errorf("a page of %s: %w", t, err)
+		}
+	}
 	lock, args := BuildLockStatement(tables, t, opts.Engine, ids)
 	if _, err := tx.Exec(ctx, lock, args...); err != nil {
 		return fmt.Errorf("lock a page of %s: %w", t, err)

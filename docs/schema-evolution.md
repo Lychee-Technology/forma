@@ -480,12 +480,32 @@ sequence number (`freeze_seq`), and a backfill pass and an activation each
 name the freeze they ran under. A release that commits while an apply is
 judging its rows therefore makes the activation fail and roll back. So does a
 release followed by a freeze again: a writer may have changed a row the apply
-already judged. On PostgreSQL the release and the activation update the same
-state row, so the later one waits and then re-reads it. On DSQL the later of
-the two commits fails. A release that reaches the row after an activation
-finds the fence down and lowers nothing
+already judged. On PostgreSQL the apply writes the state row before it judges
+a row, and a release updates the same row, so a release during the apply waits
+for it and then re-reads the row. On DSQL, whose reads hold nothing, the
+release commits, and the later of the two commits fails. A release that
+reaches the row after an activation finds the fence down and lowers nothing
 (`TestApplyRollsBackWhenItsFenceIsReleasedDuringIt`,
+`TestAReleaseDuringTheApplysJudgementWaitsForIt`,
 `TestReleaseAfterAnActivationWaitsAndLowersNothing`).
+
+A backfill pass can outlive the freeze it started under. For example, a
+second pass can still be paging when an apply activates the first, or a
+release can come mid-pass. Its later pages must not write: once the binding
+is active, a writer stores the attribute in the column and deletes its record,
+and such a page would judge that value stray and clear it. So every page
+first writes the schema's state row in its own transaction, before it takes a
+row lock, and matches only while the pass's freeze is still in force
+(`promotionstate.Hold`). An apply writes the same row before it judges any row
+(`promotionstate.Armed`), and a release, an activation and a freeze write it
+too. On PostgreSQL the row lock serializes them. An apply or a release waits
+for a page in flight. A page that comes later waits for them, then finds the
+fence lowered or replaced, and the pass stops with nothing written. On DSQL the
+later of a page and any of them fails at commit. A backfill that writes refuses
+to run without the freeze it holds (`eavpromote.Options.Freeze`). The tests
+are `TestABackfillPassStopsOnceAnActivationLowersItsFreeze`,
+`TestABackfillPassStopsOnceAReleaseLowersItsFreeze` and
+`TestAnActivationWaitsForTheBackfillPageInFlight`.
 
 | row | backfill, before activation | cleanup, after activation |
 |---|---|---|
@@ -558,7 +578,8 @@ unmirrored, and `apply-schema` refuses until a re-run backfills it
 Each page of at most `--batch-size` rows is one transaction. The default is
 500 and the maximum 749, because a row is four changes under Aurora DSQL's
 3,000-row limit: its guard row, its column write, its `change_log` entry and
-its record's delete. A page takes the lock every writer of its rows takes
+its record's delete. A backfill page also writes the schema's state row, and
+749 such rows plus that one still fit. A page takes the lock every writer of its rows takes
 before it reads them: the row's advisory lock on PostgreSQL
 (`rowguard.VersionLockKey`), its guard row on DSQL. So a cleanup that runs
 while the bound declaration's writers run waits for an update in flight and
