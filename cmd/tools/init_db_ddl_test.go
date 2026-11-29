@@ -210,6 +210,7 @@ func wantLedgerDDL() []string {
 		verified_generation BIGINT   NOT NULL DEFAULT 0,
 		freeze_seq          BIGINT   NOT NULL DEFAULT 0,
 		backfilled_seq      BIGINT   NOT NULL DEFAULT 0,
+		backfilled_targets  TEXT COLLATE "C" NOT NULL DEFAULT '',
 		PRIMARY KEY (schema_id)
 	)`,
 	}

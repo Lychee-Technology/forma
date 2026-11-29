@@ -49,8 +49,11 @@
 package eavpromote
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -197,6 +200,34 @@ func Pending(plan schemaledger.Plan, active schemaledger.Generation) []Target {
 		targets = append(targets, t)
 	}
 	return targets
+}
+
+// PassKey names the promotions a backfill pass covered, for the record it
+// completes under (promotionstate.MarkBackfilled), and the ones an
+// activation would activate, for the check that a pass covered exactly
+// them (promotionstate.Armed): both derive it from Pending, so the keys
+// match only when the pass judged, wrote and queued every row of each
+// promotion the apply activates, under the binding and type it activates,
+// and of no other (R3-F2). A retired attribute's promotion is marked: its
+// pass queues every row holding a record, mirrored or not (Republish).
+// Targets are named in attribute-id order, whatever order they come in.
+func PassKey(targets []Target) string {
+	sorted := slices.Clone(targets)
+	slices.SortFunc(sorted, func(a, b Target) int {
+		return cmp.Or(cmp.Compare(a.SchemaID, b.SchemaID), cmp.Compare(a.Meta.AttributeID, b.Meta.AttributeID))
+	})
+	parts := make([]string, len(sorted))
+	for i, t := range sorted {
+		var column, encoding string
+		if b := t.Meta.ColumnBinding; b != nil {
+			column, encoding = string(b.ColumnName), string(b.Encoding)
+		}
+		parts[i] = fmt.Sprintf("%d:%q:%s:%s:%s", t.Meta.AttributeID, t.Meta.AttributeName, t.Meta.ValueType, column, encoding)
+		if t.Republish {
+			parts[i] += ":republish"
+		}
+	}
+	return strings.Join(parts, ",")
 }
 
 // Bound answers each attribute of gen's verification scope bound to a value

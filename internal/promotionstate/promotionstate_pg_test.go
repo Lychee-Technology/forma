@@ -62,7 +62,7 @@ func freeze(t *testing.T, pool *pgxpool.Pool, engine forma.DatabaseEngine, regis
 func TestFreezeDrainsOnAuroraDSQLAndKeepsItsTime(t *testing.T) {
 	pool, registry := stateFixture(t)
 	ctx := context.Background()
-	if _, err := Armed(ctx, pool, registry, 7); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "not frozen") {
+	if _, err := Armed(ctx, pool, registry, 7, "a"); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "not frozen") {
 		t.Fatalf("Armed on a schema never frozen = %v, want ErrNotFrozen", err)
 	}
 	seq := freeze(t, pool, forma.EngineAuroraDSQL, registry, 7)
@@ -74,7 +74,7 @@ func TestFreezeDrainsOnAuroraDSQLAndKeepsItsTime(t *testing.T) {
 	if err != nil || !frozen || left <= 5*time.Minute {
 		t.Fatalf("Remaining = %s, %v (%v), want more than five minutes", left, frozen, err)
 	}
-	if _, err := Armed(ctx, pool, registry, 7); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "frozen too recently") {
+	if _, err := Armed(ctx, pool, registry, 7, "a"); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "frozen too recently") {
 		t.Fatalf("Armed right after a DSQL freeze = %v, want ErrNotFrozen naming the wait", err)
 	}
 	time.Sleep(5 * time.Millisecond)
@@ -86,11 +86,11 @@ func TestFreezeDrainsOnAuroraDSQLAndKeepsItsTime(t *testing.T) {
 	}
 
 	seq8 := freeze(t, pool, forma.EnginePostgreSQL, registry, 8)
-	if _, err := Armed(ctx, pool, registry, 8); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "no backfill pass") {
+	if _, err := Armed(ctx, pool, registry, 8, "a"); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "no backfill pass") {
 		t.Fatalf("Armed before a backfill pass = %v, want ErrNotFrozen naming the pass", err)
 	}
-	commit(t, pool, func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 8, seq8) })
-	if got, err := Armed(ctx, pool, registry, 8); err != nil || got != seq8 {
+	commit(t, pool, func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 8, seq8, "a") })
+	if got, err := Armed(ctx, pool, registry, 8, "a"); err != nil || got != seq8 {
 		t.Fatalf("a drained PostgreSQL freeze with a pass = %d, %v; want freeze %d", got, err, seq8)
 	}
 	if err := WaitDrained(ctx, pool, registry, 8); err != nil {
@@ -158,7 +158,7 @@ func TestActivateAndMarkBackfilledRequireTheFreezeTheyWereJudgedUnder(t *testing
 	pool, registry := stateFixture(t)
 	ctx := context.Background()
 	judged := freeze(t, pool, forma.EnginePostgreSQL, registry, 7)
-	commit(t, pool, func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 7, judged) })
+	commit(t, pool, func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 7, judged, "a") })
 	commit(t, pool, func(ctx context.Context, tx Execer) error { _, err := Release(ctx, tx, registry, 7); return err })
 	refused := func(name string, write func(ctx context.Context, tx Execer) error) {
 		t.Helper()
@@ -172,16 +172,44 @@ func TestActivateAndMarkBackfilledRequireTheFreezeTheyWereJudgedUnder(t *testing
 		}
 	}
 	refused("Activate after a Release", func(ctx context.Context, tx Execer) error { return Activate(ctx, tx, registry, 7, 2, judged) })
-	refused("MarkBackfilled after a Release", func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 7, judged) })
+	refused("MarkBackfilled after a Release", func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 7, judged, "a") })
 	again := freeze(t, pool, forma.EnginePostgreSQL, registry, 7)
 	if again != judged+1 {
 		t.Fatalf("a freeze after a release answered freeze %d, want %d", again, judged+1)
 	}
 	refused("Activate under a later freeze", func(ctx context.Context, tx Execer) error { return Activate(ctx, tx, registry, 7, 2, judged) })
-	if _, err := Armed(ctx, pool, registry, 7); !errors.Is(err, ErrNotFrozen) {
+	if _, err := Armed(ctx, pool, registry, 7, "a"); !errors.Is(err, ErrNotFrozen) {
 		t.Fatalf("Armed under a freeze no pass completed under = %v, want ErrNotFrozen", err)
 	}
 	if s, _ := Read(ctx, pool, registry, 7); !s.Frozen() || s.WriterFloor != 0 || s.BackfilledSeq != judged {
 		t.Fatalf("a refused step wrote the state: %+v", s)
+	}
+}
+
+// TestArmedRequiresThePassOverThePromotionsItActivates (R3-F2): a pass
+// records the promotions it covered, and an activation is armed only by a
+// pass over exactly the ones it activates. A pass over another declaration
+// of the schema under the same freeze queued no row of a promotion it did
+// not cover, so it arms neither a larger nor a smaller set; a later pass
+// under the freeze replaces the record.
+func TestArmedRequiresThePassOverThePromotionsItActivates(t *testing.T) {
+	pool, registry := stateFixture(t)
+	ctx := context.Background()
+	seq := freeze(t, pool, forma.EnginePostgreSQL, registry, 7)
+	commit(t, pool, func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 7, seq, "A") })
+	for _, other := range []string{"A,B", "B", ""} {
+		if _, err := Armed(ctx, pool, registry, 7, other); !errors.Is(err, ErrNotFrozen) || !strings.Contains(err.Error(), "covered the promotions [A]") {
+			t.Fatalf("Armed for [%s] after a pass over [A] = %v, want ErrNotFrozen naming the pass", other, err)
+		}
+	}
+	if got, err := Armed(ctx, pool, registry, 7, "A"); err != nil || got != seq {
+		t.Fatalf("Armed for the promotions the pass covered = %d, %v; want freeze %d", got, err, seq)
+	}
+	commit(t, pool, func(ctx context.Context, tx Execer) error { return MarkBackfilled(ctx, tx, registry, 7, seq, "A,B") })
+	if got, err := Armed(ctx, pool, registry, 7, "A,B"); err != nil || got != seq {
+		t.Fatalf("Armed after a pass over [A,B] = %d, %v; want freeze %d", got, err, seq)
+	}
+	if _, err := Armed(ctx, pool, registry, 7, "A"); !errors.Is(err, ErrNotFrozen) {
+		t.Fatalf("Armed for [A] after a later pass over [A,B] = %v, want ErrNotFrozen", err)
 	}
 }

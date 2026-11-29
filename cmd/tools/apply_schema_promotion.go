@@ -16,7 +16,12 @@ import (
 // the schema's writers are fenced and drained, a backfill pass completed
 // under that very freeze (promotionstate.Armed), and every row of the
 // schema mirrors the attribute's eav_data record in the column (#742). It
-// judges through backfill-promotion's own verdicts, in the transaction the
+// requires that pass to have covered exactly the promotions this plan
+// activates (eavpromote.PassKey): a pass over another declaration never
+// queued the rows of a promotion it did not cover, so a retired attribute
+// whose rows an earlier, released pass queued and an old-generation flush
+// then consumed would activate with its published rows lacking it (R3-F2).
+// It judges through backfill-promotion's own verdicts, in the transaction the
 // apply records its generation in, so the apply refuses exactly while the
 // backfill has work left. It records in armed the freeze it judged under:
 // the activation commits only while that freeze is still in force
@@ -35,7 +40,8 @@ func unbackfilledPromotions(ctx context.Context, q eavpromote.Querier, opts ledg
 	}
 	var refusals []string
 	fenced := false
-	for _, t := range eavpromote.Pending(plan, active) {
+	pending := eavpromote.Pending(plan, active)
+	for _, t := range pending {
 		if owned[t.Meta.AttributeID] {
 			continue
 		}
@@ -44,7 +50,7 @@ func unbackfilledPromotions(ctx context.Context, q eavpromote.Querier, opts ledg
 				"--entity-main-table and --eav-table are required", t)
 		}
 		if !fenced {
-			seq, err := promotionstate.Armed(ctx, q, opts.schemaTable, plan.SchemaID)
+			seq, err := promotionstate.Armed(ctx, q, opts.schemaTable, plan.SchemaID, eavpromote.PassKey(pending))
 			if errors.Is(err, promotionstate.ErrNotFrozen) {
 				return append(refusals, fmt.Sprintf("schema %s (id %d): an EAV-to-bound promotion is refused unless the schema's writers "+
 					"are fenced and a backfill pass completed under that fence: %v; run forma-tools backfill-promotion with this "+

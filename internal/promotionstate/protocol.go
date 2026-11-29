@@ -13,7 +13,8 @@ import (
 
 // ErrNotFrozen reports a schema whose fence is down, not yet drained, or
 // not the freeze a step was judged under, where the step needs that very
-// freeze in force.
+// freeze in force; and a freeze no backfill pass over the promotions an
+// activation would activate has completed under.
 var ErrNotFrozen = errors.New("the schema's writers are not fenced")
 
 // DrainFor answers how long a freeze on engine waits for the writes that
@@ -76,9 +77,14 @@ func Remaining(ctx context.Context, q Querier, registry string, schemaID int16) 
 
 // Armed answers the FreezeSeq an activation of schemaID must find still in
 // force when it commits (Activate): the schema is frozen, every write that
-// began before the freeze has ended, and a backfill pass completed under
-// this very freeze (MarkBackfilled). It answers ErrNotFrozen otherwise.
-func Armed(ctx context.Context, q Querier, registry string, schemaID int16) (int64, error) {
+// began before the freeze has ended, and a backfill pass over exactly the
+// promotions the activation activates, whose key is covered, completed
+// under this very freeze (MarkBackfilled). It answers ErrNotFrozen
+// otherwise. A pass judges and queues only the promotions it is given:
+// one over another declaration of the schema, under the same freeze, never
+// queued the rows of a promotion it did not cover, so it arms nothing else
+// (R3-F2).
+func Armed(ctx context.Context, q Querier, registry string, schemaID int16, covered string) (int64, error) {
 	left, frozen, err := Remaining(ctx, q, registry, schemaID)
 	if err != nil {
 		return 0, err
@@ -97,6 +103,10 @@ func Armed(ctx context.Context, q Querier, registry string, schemaID int16) (int
 	if state.BackfilledSeq != state.FreezeSeq {
 		return 0, fmt.Errorf("schema id %d: no backfill pass has completed since its fence was raised (freeze %d): %w",
 			schemaID, state.FreezeSeq, ErrNotFrozen)
+	}
+	if state.BackfilledTargets != covered {
+		return 0, fmt.Errorf("schema id %d: the backfill pass completed under freeze %d covered the promotions [%s], "+
+			"not the ones this declaration activates [%s]: %w", schemaID, state.FreezeSeq, state.BackfilledTargets, covered, ErrNotFrozen)
 	}
 	return state.FreezeSeq, nil
 }
@@ -127,12 +137,13 @@ func WaitDrained(ctx context.Context, q Querier, registry string, schemaID int16
 }
 
 // MarkBackfilled records that a backfill pass, which judged and wrote
-// every row of schemaID's pending promotions, completed under freeze seq.
-// It answers ErrNotFrozen, recording nothing, when that freeze is no longer
-// in force: the fence was lowered during the pass, so a writer may have
-// changed a row the pass had judged.
-func MarkBackfilled(ctx context.Context, tx Execer, registry string, schemaID int16, seq int64) error {
-	tag, err := tx.Exec(ctx, backfilledSQL(registry), schemaID, seq)
+// every row of the promotions whose key is covered, completed under freeze
+// seq. It replaces the record of an earlier pass. It answers ErrNotFrozen,
+// recording nothing, when that freeze is no longer in force: the fence was
+// lowered during the pass, so a writer may have changed a row the pass had
+// judged.
+func MarkBackfilled(ctx context.Context, tx Execer, registry string, schemaID int16, seq int64, covered string) error {
+	tag, err := tx.Exec(ctx, backfilledSQL(registry), schemaID, seq, covered)
 	if err != nil {
 		return fmt.Errorf("record the backfill pass of schema id %d: %w", schemaID, err)
 	}
@@ -202,7 +213,8 @@ func remainingSQL(registry string) string {
 }
 
 func backfilledSQL(registry string) string {
-	return fmt.Sprintf("UPDATE %s SET backfilled_seq = freeze_seq WHERE schema_id = $1 AND frozen_at <> 0 AND freeze_seq = $2", Table(registry))
+	return fmt.Sprintf("UPDATE %s SET backfilled_seq = freeze_seq, backfilled_targets = $3 WHERE schema_id = $1 AND frozen_at <> 0 AND freeze_seq = $2",
+		Table(registry))
 }
 
 func releaseSQL(registry string) string {

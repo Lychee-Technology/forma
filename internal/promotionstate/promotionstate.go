@@ -19,11 +19,13 @@
 //     long such a write can last (DrainFor) and nothing is backfilled or
 //     activated until that has passed (Drained).
 //  2. Backfill, with no writer of the schema left. A pass that leaves every
-//     row mirrored records the freeze it ran under (MarkBackfilled); each
-//     Freeze that raises a lowered fence numbers a new freeze (FreezeSeq).
+//     row mirrored records the freeze it ran under and the promotions it
+//     covered (MarkBackfilled); each Freeze that raises a lowered fence
+//     numbers a new freeze (FreezeSeq).
 //  3. Activate (apply-schema): in the transaction that records the new
 //     generation, after verifying every row against the column under a
-//     freeze a pass completed in (Armed), the fence is lifted and the
+//     freeze a pass over the very promotions it activates completed in
+//     (Armed), the fence is lifted and the
 //     writer floor set to the new generation, only while that same freeze
 //     is still in force; a Release, or a Release and a Freeze again, in
 //     between makes the activation fail and the apply roll back. A write whose
@@ -84,6 +86,7 @@ const ddl = `CREATE TABLE IF NOT EXISTS %s (
 		verified_generation BIGINT   NOT NULL DEFAULT 0,
 		freeze_seq          BIGINT   NOT NULL DEFAULT 0,
 		backfilled_seq      BIGINT   NOT NULL DEFAULT 0,
+		backfilled_targets  TEXT COLLATE "C" NOT NULL DEFAULT '',
 		PRIMARY KEY (schema_id)
 	)`
 
@@ -132,12 +135,17 @@ type State struct {
 	// BackfilledSeq is the FreezeSeq of the last freeze a backfill pass
 	// completed under (MarkBackfilled).
 	BackfilledSeq int64
+	// BackfilledTargets names the promotions that pass covered: the key
+	// its caller derived from them (eavpromote.PassKey). An activation
+	// requires the key of the promotions it activates (Armed), so a pass
+	// over one declaration never arms the apply of another (R3-F2).
+	BackfilledTargets string
 }
 
 // Frozen reports a raised fence.
 func (s State) Frozen() bool { return s.FrozenAt != 0 }
 
-const selectColumns = `schema_id, frozen_at, drain_ms, writer_floor, verified_generation, freeze_seq, backfilled_seq`
+const selectColumns = `schema_id, frozen_at, drain_ms, writer_floor, verified_generation, freeze_seq, backfilled_seq, backfilled_targets`
 
 // Read answers schemaID's state, the zero State when it has no row.
 func Read(ctx context.Context, q Querier, registry string, schemaID int16) (State, error) {
@@ -172,7 +180,8 @@ func read(ctx context.Context, q Querier, registry, filter string, args ...any) 
 // scanState scans one row of selectColumns.
 func scanState(row pgx.CollectableRow) (State, error) {
 	var s State
-	err := row.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration, &s.FreezeSeq, &s.BackfilledSeq)
+	err := row.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration, &s.FreezeSeq, &s.BackfilledSeq,
+		&s.BackfilledTargets)
 	return s, err
 }
 

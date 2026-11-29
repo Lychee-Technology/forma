@@ -50,16 +50,18 @@ func fencePromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOpt
 }
 
 // markBackfilled records that a pass judged and wrote every row of t's
-// schema's pending promotions under freeze seq, which apply-schema requires
-// of the freeze it activates under (promotionstate.Armed). It fails when the
-// fence was lowered during the pass.
-func markBackfilled(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, t eavpromote.Target, seq int64) error {
+// schema's pending promotions, covered, under freeze seq, which apply-schema
+// requires of the freeze it activates under, for the very promotions it
+// activates (promotionstate.Armed). It fails when the fence was lowered
+// during the pass.
+func markBackfilled(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, t eavpromote.Target, seq int64,
+	covered []eavpromote.Target) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin the record of the backfill pass of schema %s: %w", t.SchemaName, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := promotionstate.MarkBackfilled(ctx, tx, opts.schemaTable, t.SchemaID, seq); err != nil {
+	if err := promotionstate.MarkBackfilled(ctx, tx, opts.schemaTable, t.SchemaID, seq, eavpromote.PassKey(covered)); err != nil {
 		return fmt.Errorf("schema %s: %w; run backfill-promotion again", t.SchemaName, err)
 	}
 	if err := tx.Commit(ctx); err != nil {

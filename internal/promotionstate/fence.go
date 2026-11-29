@@ -130,7 +130,8 @@ func (q sqlQuerier) states(ctx context.Context, registry string, ids []int16) ([
 	var out []State
 	for rows.Next() {
 		var s State
-		if err := rows.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration, &s.FreezeSeq, &s.BackfilledSeq); err != nil {
+		if err := rows.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration, &s.FreezeSeq, &s.BackfilledSeq,
+			&s.BackfilledTargets); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

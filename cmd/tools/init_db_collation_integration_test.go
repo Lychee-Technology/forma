@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/publication"
 	"github.com/lychee-technology/forma/internal/rowguard"
 	"github.com/lychee-technology/forma/internal/schemalease"
@@ -66,6 +67,7 @@ func (tg *initDBTarget) wantTextColumns() map[string][]string {
 		pub.Record:        {"state", "manifest_key", "manifest_sha256"},
 		pub.Generation:    {"kind", "manifest_key", "manifest_sha256"},
 		pub.Storage:       {"endpoint", "bucket", "data_prefix"},
+		promotionstate.Table(tg.opts.schemaTable): {"backfilled_targets"},
 	}
 }
 

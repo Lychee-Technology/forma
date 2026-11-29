@@ -196,10 +196,14 @@ func backfillPromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerTool
 }
 
 // recordPasses records the pass complete under each schema's freeze whose
-// targets all mirror (markBackfilled). A dry run froze nothing and records
-// nothing.
+// targets all mirror, naming the schema's targets it covered
+// (markBackfilled). A dry run froze nothing and records nothing.
 func recordPasses(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, targets []eavpromote.Target,
 	seqs map[int16]int64, unmirrored map[int16]int64) error {
+	covered := make(map[int16][]eavpromote.Target)
+	for _, t := range targets {
+		covered[t.SchemaID] = append(covered[t.SchemaID], t)
+	}
 	done := make(map[int16]bool)
 	for _, t := range targets {
 		seq, fenced := seqs[t.SchemaID]
@@ -207,7 +211,7 @@ func recordPasses(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOption
 			continue
 		}
 		done[t.SchemaID] = true
-		if err := markBackfilled(ctx, pool, opts, t, seq); err != nil {
+		if err := markBackfilled(ctx, pool, opts, t, seq, covered[t.SchemaID]); err != nil {
 			return err
 		}
 	}
