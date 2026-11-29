@@ -39,6 +39,12 @@ internal/cdcv2/writer.go:Writer.now 3
 internal/declaredindex/ensure.go:catalogQuery 1
 internal/declaredindex/ensure.go:tableSchemaQuery 1
 internal/declaredindex/plan.go:Index.CreateSQL 1
+internal/eavpromote/sql.go:BuildCandidatesQuery 2
+internal/eavpromote/sql.go:BuildClearStatement 1
+internal/eavpromote/sql.go:BuildDeleteStatement 1
+internal/eavpromote/sql.go:BuildLockStatement 1
+internal/eavpromote/sql.go:BuildRowsQuery 1
+internal/eavpromote/sql.go:BuildSetStatement 1
 internal/federated/change_log_reads.go:strictDirtySetQuery 1
 internal/federated/change_log_snapshot.go:PostgresDirtyIDFetcher.ReadChangeLogSnapshot 2
 internal/postgres_hot_leg.go:DBPersistentRecordRepository.QueryHotKeys 1

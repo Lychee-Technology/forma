@@ -28,6 +28,10 @@ type ledgerToolOptions struct {
 	// whole-second images of an iso8601 → rfc3339 change in (#842), and the
 	// table migrate-rfc3339 rewrites.
 	entityMain string
+	// eavTable is the EAV table apply-schema verifies an EAV-to-bound
+	// promotion's backfill against (#742), and the table
+	// backfill-promotion reads and writes.
+	eavTable string
 }
 
 // registerLedgerFlags registers the flags apply-schema and baseline-schema
@@ -77,13 +81,17 @@ func runApplySchema(ctx context.Context, args []string) error {
 		fmt.Println("A main column is never handed from one attribute to another: binding an attribute to a")
 		fmt.Println("column the ledger has recorded for a different one is refused, a removed entry included, and an")
 		fmt.Println("attribute an earlier release recorded on a column another attribute held may only be retired.")
+		fmt.Println("Binding an EAV-only attribute to a main column (an EAV-to-bound promotion) is refused until every row's column")
+		fmt.Println("mirrors the attribute's eav_data record: stop every writer of the schema and run backfill-promotion first.")
 		fmt.Println("")
 		fmt.Println("Options:")
 		flags.PrintDefaults()
 	}
 	var opts ledgerToolOptions
 	pg, portErr := registerLedgerFlags(flags, &opts)
-	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema counts the whole-second images of an iso8601 to rfc3339 change in")
+	registerEntityMainFlag(flags, &opts, "Entity main table apply-schema counts the whole-second images of an iso8601 to rfc3339 change in, "+
+		"and verifies an EAV-to-bound promotion's backfill in")
+	registerEAVTableFlag(flags, &opts, "EAV data table apply-schema verifies an EAV-to-bound promotion's backfill against")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -178,6 +186,11 @@ func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]sche
 			return nil, nil, err
 		}
 		refusals = append(refusals, unmigrated...)
+		unbackfilled, err := unbackfilledPromotions(ctx, tx, opts, active, plan)
+		if err != nil {
+			return nil, nil, err
+		}
+		refusals = append(refusals, unbackfilled...)
 	}
 	return plans, refusals, nil
 }

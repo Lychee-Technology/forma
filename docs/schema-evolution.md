@@ -147,10 +147,12 @@ measured on PostgreSQL: `value_numeric` `4294967296` became `-2147483648` (on
 amd64), and `1001.5` became `1001`.
 
 **Policy.** D1 holds `eav_data` to the declared type too: an EAV-only
-`smallint` or `integer`, every element of a list of either, and an `eav_data`
-record a column-bound attribute kept from before an EAV-to-bound promotion,
-which the whole-row read still decodes. The refusal, the update behavior and
-the repair are the ones above.
+`smallint` or `integer`, and every element of a list of either. The refusal,
+the update behavior and the repair are the ones above. An `eav_data` record a
+column-bound attribute kept from before an EAV-to-bound promotion is no
+read's value since #742. The promotion's backfill refuses one the declared
+type cannot hold, by the same rule (see
+[EAV-to-bound promotion](#eav-to-bound-promotion-742)).
 
 A `smallint`/`integer` alias of a system column is judged like any other
 image, and admission keeps the only one that could fail out (#745). An alias of
@@ -388,13 +390,135 @@ against the storage it actually runs on. A binding change is still refused
 when it binds the attribute to a main column the ledger has recorded for
 another attribute (#741, under [Generations](#generations)).
 
-One binding change also reads stored data (#842): `iso8601` to `rfc3339` on
-the same column is allowed as a binding change, but `apply-schema` refuses it
+Two binding changes also read stored data. `iso8601` to `rfc3339` on
+the same column (#842) is allowed as a binding change, but `apply-schema` refuses it
 while the column still holds a whole-second `iso8601` image (one naming no
 instant, which the tool lists and leaves for repair, included), and names the
 schema, attribute, column and remaining count. It counts with the
 `migrate-rfc3339` tool's own query, so the two agree on what is left
 ([rfc3339-storage-contract.md](rfc3339-storage-contract.md#migrating-from-iso8601-842)).
+An EAV-to-bound promotion (#742) is refused until its backfill is complete,
+as the next section describes.
+
+### EAV-to-bound promotion (#742)
+
+**Decided 2026-11-24** ([owner decision](https://github.com/Lychee-Technology/forma/issues/710#issuecomment-7136696463),
+DEC-EAV-RETAINED): a promotion converts its data by an explicit, lossless
+backfill. Retained `eav_data` records are neither a permanent fallback the
+reads keep consulting nor data a promotion deletes.
+
+An EAV-to-bound promotion binds an EAV-only attribute to a main column under
+the same type. The rows written before it hold the attribute in `eav_data`.
+Until #742 the routes disagreed about those records. The whole-row read
+decoded them when the column was NULL. The CDC export, the PostgreSQL route's
+filters and sort keys, and the unique-key path read the column alone. A row
+still unflushed when the promotion rolled out therefore read a value on OLTP
+and NULL from its parquet copy, and a filter on the attribute missed a row
+whose OLTP read showed the value.
+
+**Rule: a column-bound attribute's value is its column, on every route.** The
+whole-row read and the update's merge base leave out every `eav_data` record
+under a bound attribute's id (`transform.unboundRecords`). An update removes
+such a record, since its EAV replace deletes every known attribute id of the
+row, and an `Unset` removes it too. So a promotion must move the values into
+the column before it activates. `apply-schema` refuses the promotion until
+every row of the schema mirrors the attribute's record in the column.
+
+**Procedure.** Every writer of the schema is stopped from step 1 until the new
+release starts in step 3. Readers on the old release may keep running,
+because the backfill leaves the records in place.
+
+1. `forma-tools backfill-promotion --schema-dir <new declaration>`. For each
+   attribute the declaration binds and the active generation records EAV-only
+   (retired included, since #294 preserves a retired attribute's records), it
+   makes the column mirror the record on every row of the schema. It refuses
+   to run on a declaration `apply-schema` refuses, so it never touches a
+   column another attribute holds or held (#741). It exits non-zero while any
+   row does not mirror, and lists each such row; `--dry-run` changes nothing.
+2. `apply-schema` with the same declaration. In the transaction that records
+   the generation, it judges every row with the backfill's own verdicts
+   (`eavpromote.Verify`). It refuses while any row does not mirror, naming the
+   schema, attribute, column and the count of each kind.
+3. Start the new release. From then on the generation gate refuses a process
+   on the EAV-only declaration, and a CDC run that started before the apply
+   stops before it stages an object (`schemaledger.RequireUnchanged`).
+4. Once no process of the old release runs, `backfill-promotion --cleanup`
+   deletes each record of a bound attribute whose column holds it. It keeps
+   and lists every other record, and exits non-zero while one is kept.
+
+| row | backfill, before activation | cleanup, after activation |
+|---|---|---|
+| one record, column NULL | writes the record's image | keeps and lists it; `--adopt-retained` writes the image, then deletes the record |
+| one record, column holds its image | nothing | deletes the record |
+| one record, column holds another value | overwrites the column with the image | keeps and lists it; the column stays the value |
+| no record, column holds a value | clears the column | not a candidate |
+| a record the column cannot hold losslessly, two records, or an array element | lists the row and leaves it; holds the apply back | keeps and lists it |
+
+Before activation the record wins and a stray column value is cleared. The
+ownership rule (#741) guarantees that no recorded attribute was ever bound to
+the column, so nothing reads the column yet. Its values belong to nobody (a
+binding from before the ledger's baseline, say). Once the binding activates,
+every value in the column reads as the attribute, so a value the attribute
+never wrote must not survive. After activation the column wins. The cleanup
+never writes a column that holds a value, and `--adopt-retained` is only for
+the upgrade case below.
+
+**Lossless.** The image of a record is `transform.PromotionImage`'s. It
+decodes the record as the EAV-only read does, so a value that read refuses (an
+integer image outside its width, #729) is refused. It then stores the value
+through the write path's own storage-fit check and main-column store. It reads
+the image back through the column read and refuses any image that reads as
+another value. A `value_numeric` token whose exact value is not its float64
+image (`9007199254740993`, which every read answers as `9007199254740992`) is
+refused too: storing the image would lose the token. Images compare exactly.
+An `rfc3339` column that holds an offset image of the same instant is
+overwritten with the canonical one.
+
+**Writers.** Each page of at most `--batch-size` rows (default 1,000, at most
+1,499: a row is two changes under Aurora DSQL's 3,000-row limit) is one
+transaction. It locks the page's `entity_main` rows before it reads them, as
+every writer locks a row before it changes the row's `eav_data`. On
+PostgreSQL a concurrent `Unset` or update therefore commits first, and the
+page reads its result instead of writing back the value it removed. That is
+the interleaving the `Unset` ruling names
+(`TestBackfillPromotionNeverWritesBackAValueAnUnsetCleared`). On Aurora DSQL
+the row's lock and its write put it in the transaction's conflict set, so one
+of two transactions that write the row aborts with 40001, and a re-run
+continues. A write that lands after its page committed leaves the row
+unmirrored: an `Unset` leaves a stray column value, an update a different
+record, a create a NULL column. `apply-schema` then refuses until a re-run
+backfills it (`TestApplyRefusesAPromotionAWriteOutranAfterItsBackfill`). The
+apply's verification takes no lock, so it cannot fence a writer that commits
+after it. On DSQL a read does not conflict, as D2 explains. Stopping the
+writers is the operator's part of the procedure, as it is for
+`migrate-rfc3339`. A writer that started before the apply and is still running
+afterwards writes records that no route serves. `validate-schema-consistency`
+and the cleanup list them, and the remedy is to decide each row's value and
+write it through the API.
+
+**Tiers.** No step stamps `change_log`. A row flushed before the promotion
+has a parquet copy exported from its record, under the attribute's name, and
+the column now holds the same value. An unflushed row exports the column once
+the binding is active. Compaction merges both kinds of object. `Get`, `Query`
+on the PostgreSQL route and on the DuckDB route, and equality and `is_null`
+filters on the promoted attributes answer alike before the flush, after it,
+after a compaction to base, after the cleanup, and after a write under the
+new declaration. The test covers a text attribute and an integer one, rows
+flushed and unflushed at the promotion, a flushed row updated while
+unflushed, and a cleared value (`TestPromotionBackfillAnswersAlikeOnEveryRouteAndTier`).
+
+**Upgrading a deployment that promoted before #742.** Such a deployment can
+hold records of a bound attribute that its column does not hold. The old read
+served them where the column was NULL. Under this release they read as
+absent, and the first update of the row deletes them. Before starting this
+release, run its `validate-schema-consistency`. It reports such records under
+`eav_data records of column-bound attributes that their column does not hold`,
+one line per row (the first 20 of each kind per attribute). If it reports
+any, stop every writer and run this release's `backfill-promotion --cleanup
+--adopt-retained`. It writes each such record into its NULL column and then
+deletes the record. A record beside a column that holds another value stays
+listed for a decision, because the column is what filters, sort keys and the
+export served for that row.
 
 ### Generations
 
@@ -710,8 +834,10 @@ Before #733, fail-closed enforcement needed two things the code did not have:
      column value that does not parse as RFC 3339.
 
    The `eav_data` rules cover a column-bound attribute too. An EAV-to-bound
-   promotion leaves the rows written before it in `eav_data`, and the
-   whole-row read still decodes them under the declared type.
+   promotion leaves the rows written before it in `eav_data`. The whole-row
+   read decoded them under the declared type until #742. Today the backfill
+   and `--adopt-retained` move them into the column by the same rules, so
+   the baseline still holds them to those rules.
 
    An `rfc3339` column value that parses but is not the canonical image of
    its instant (an offset, a fraction of other than three digits, a

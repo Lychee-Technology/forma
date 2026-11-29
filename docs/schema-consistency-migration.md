@@ -212,6 +212,12 @@ It validates:
   NULL in `--entity-main-table` (`#404`, `#857`). Any other image fails as
   `bool_text images the OLTP read refuses`; see
   [bool_text images the read refuses](#bool_text-images-the-read-refuses-404-857)
+- every `eav_data` record of a column-bound attribute is one its column
+  holds (`#742`), judged against `--entity-main-table` as
+  `backfill-promotion --cleanup` judges it. Every route reads a bound
+  attribute from its column alone, so any other record fails, by row; one
+  the column holds is informational. See
+  [Retained eav_data records of column-bound attributes](#retained-eav_data-records-of-column-bound-attributes-742)
 
 Use both checks before upgrading. The SQL script gives quick database facts; the Go validator gives the final runtime-compatible answer.
 
@@ -936,10 +942,7 @@ one is not grandfathered; fix the attributes file before deploying:
 - redeclare the attribute `bigint` or `numeric` and run `apply-schema`: a
   widening under the same binding, which the ledger allows
   ([schema evolution](schema-evolution.md)), and which needs no data change.
-  The alias reads the system column's stamp, which the wider type admits. The
-  attribute may also keep `eav_data` rows from before an EAV-to-bound
-  promotion, which the whole-row read still decodes under the declared type;
-  every value the narrower type admitted, the wider one admits too; or
+  The alias reads the system column's stamp, which the wider type admits; or
 - if the attribute was meant to hold values of its own, add a new attribute
   bound to a `smallint_*`, `integer_*`, `bigint_*` or `double_*` column, or
   left in EAV. Moving the binding and the type in one apply is refused.
@@ -1153,10 +1156,13 @@ it. The census lists every such row, one line per stored element
   id, the row, the attribute and the image, and an update that leaves the
   attribute out fails the same way and changes nothing. Before `#729` the read
   converted the value (`4294967296` read as `-2147483648` on amd64, `1001.5` as
-  `1001`), and an unrelated update wrote the converted value back. The census
-  covers the `eav_data` rows a column-bound `smallint`/`integer` kept from
-  before an EAV-to-bound promotion too, because the whole-row read still
-  decodes them; their lines name no column.
+  `1001`), and an unrelated update wrote the converted value back. An
+  `eav_data` record of a column-bound attribute is no read's value since
+  `#742`, so the validator's census leaves it out; the
+  [retained-record check](#retained-eav_data-records-of-column-bound-attributes-742)
+  reports one the column cannot hold. `baseline-schema` still holds such
+  records to the declared width, since a backfill may move them into the
+  column.
 - **bigint out of contract.** A `bigint` value past ±2^53 or with
   a fraction. One past 2^53 was rounded on the write, so no route can recover
   the caller's value; every route reads the rounded image. One past int64 or
@@ -1570,6 +1576,45 @@ reads again, so an API update naming the attribute with the value you chose
 stamps `change_log`, and the next `cdc-flush` re-exports the row. Re-run
 the validator afterwards; it reports nothing for a repaired row.
 
+### Retained eav_data records of column-bound attributes (`#742`)
+
+Every route reads a column-bound attribute from its column alone: the
+whole-row read, the update's merge base, the PostgreSQL route's filters and
+sort keys, the unique-key path and the CDC export. An `eav_data` record under
+a bound attribute's id is therefore served by none of them. Two causes leave
+one behind: an EAV-to-bound promotion's rows before its backfill, and a
+process still on the EAV-only declaration that wrote after the promotion
+activated. The validator reports two categories:
+
+- **`eav_data records of column-bound attributes that their column holds`**
+  (informational). The promotion's backfill copied them and they are only left
+  to remove: run `backfill-promotion --cleanup` once no process of the old
+  release runs.
+- **`eav_data records of column-bound attributes that their column does not
+  hold`** (failure). Each line names the schema, attribute, column and row,
+  and says whether the column is NULL, holds another value, or cannot hold
+  the record losslessly (`transform.PromotionImage`: a value the EAV read
+  refuses, a `value_numeric` token past its float64 image, more than one
+  record, an array element). The tiers disagree about such a row, since the
+  record holds what the attribute had before the promotion while every route
+  answers the column. A run lists the first 20 rows of each kind per
+  attribute, then a count.
+
+What to do depends on where the schema stands:
+
+- **Before `apply-schema` records the promotion**, every record of the newly
+  bound attribute fails until the backfill copies it. Stop every writer and
+  run `backfill-promotion --schema-dir <new declaration>`; see
+  [EAV-to-bound promotion](schema-evolution.md#eav-to-bound-promotion-742).
+- **After the promotion is active**, a record the column does not hold was
+  written by a process that kept running across the apply, or kept by a
+  promotion recorded before `#742`. Decide the row's value and write it
+  through the API: an update replaces the record and an `Unset` removes it.
+  For a promotion from before `#742`, whose records the old read served
+  where the column was NULL, stop every writer and run `backfill-promotion
+  --cleanup --adopt-retained`, which writes each such record into its NULL
+  column.
+
 ### Registered schema with no `<schema>.json` (`#314`)
 
 Symptom: the server refuses to start with `failed to build the schema guards
@@ -1671,6 +1716,12 @@ LIMIT 50;
   main column with another (`#741` startup check); retire every sharer before
   deploying, as described in
   [Main-column ownership in the generation ledger](#main-column-ownership-in-the-generation-ledger-741)
+- no `eav_data records of column-bound attributes that their column does
+  not hold` failure is reported (`#742`): the upgraded release reads a bound
+  attribute from its column alone, and its first update of such a row
+  deletes the record. Resolve each as
+  [Retained eav_data records of column-bound attributes](#retained-eav_data-records-of-column-bound-attributes-742)
+  describes before deploying
 - no EAV `smallint`/`integer` value outside its declared type is reported
   (`#501`, `#729`): the upgraded server refuses to read such rows; rewrite
   each one through the API, naming the attribute, then run `cdc-flush`. Pass

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/lychee-technology/forma/internal/eavpromote"
 	"github.com/lychee-technology/forma/internal/schemameta"
 
 	"github.com/lychee-technology/forma"
@@ -202,7 +203,7 @@ func (v schemaConsistencyValidator) collectIssues(ctx context.Context, cache *sc
 
 	issues = append(issues, v.checkColumnBindings(cache)...)
 
-	unknownIssues, err := v.checkUnknownAttributeIDs(ctx, cache)
+	unknownIssues, retained, err := v.checkUnknownAttributeIDs(ctx, cache)
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +238,12 @@ func (v schemaConsistencyValidator) collectIssues(ctx context.Context, cache *sc
 		return nil, err
 	}
 	issues = append(issues, textImageIssues...)
+
+	retainedIssues, err := v.checkRetainedRecords(ctx, retained)
+	if err != nil {
+		return nil, err
+	}
+	issues = append(issues, retainedIssues...)
 
 	sort.Slice(issues, func(i, j int) bool {
 		if issues[i].category == issues[j].category {
@@ -280,8 +287,12 @@ func buildSchemaLedgers(cache *schemameta.MetadataCache) map[int16]schemaLedger 
 	return ledgers
 }
 
-func (v schemaConsistencyValidator) checkUnknownAttributeIDs(ctx context.Context, cache *schemameta.MetadataCache) ([]validationIssue, error) {
+// checkUnknownAttributeIDs reports the eav_data records current metadata
+// cannot decode, and answers the column-bound attributes that have records
+// (checkRetainedRecords).
+func (v schemaConsistencyValidator) checkUnknownAttributeIDs(ctx context.Context, cache *schemameta.MetadataCache) ([]validationIssue, []eavpromote.Target, error) {
 	ledgers := buildSchemaLedgers(cache)
+	bound := boundTargets(cache)
 
 	query := fmt.Sprintf(`
 SELECT e.schema_id, e.attr_id, COUNT(*) AS record_count
@@ -291,29 +302,33 @@ ORDER BY e.schema_id, e.attr_id`, quoteIdentifier(v.eavTable))
 
 	rows, err := v.pool.Query(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("query unknown attribute ids: %w", err)
+		return nil, nil, fmt.Errorf("query unknown attribute ids: %w", err)
 	}
 	defer rows.Close()
 
 	var issues []validationIssue
+	var retained []eavpromote.Target
 	for rows.Next() {
 		var schemaID, attrID int16
 		var count int64
 		if err := rows.Scan(&schemaID, &attrID, &count); err != nil {
-			return nil, fmt.Errorf("scan unknown attribute ids: %w", err)
+			return nil, nil, fmt.Errorf("scan unknown attribute ids: %w", err)
 		}
 		// A schema_id absent from the registry yields the zero ledger: both maps
 		// are nil, so the row falls through to the failure branch as before.
 		ledger := ledgers[schemaID]
 		if _, exists := ledger.active[attrID]; exists {
+			if target, ok := bound[schemaID][attrID]; ok {
+				retained = append(retained, target)
+			}
 			continue
 		}
 		issues = append(issues, classifyUndecodableRows(v.eavTable, ledger, schemaID, attrID, count))
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate unknown attribute ids: %w", err)
+		return nil, nil, fmt.Errorf("iterate unknown attribute ids: %w", err)
 	}
-	return issues, nil
+	return issues, retained, nil
 }
 
 // classifyUndecodableRows splits EAV rows current metadata cannot decode into

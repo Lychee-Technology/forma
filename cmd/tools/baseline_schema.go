@@ -175,7 +175,9 @@ func auditForBaseline(ctx context.Context, q widthaudit.Querier, opts baselineOp
 // the read refuses, a value in the wrong eav_data column included
 // (widthaudit.DomainCensus), which also finds each rfc3339 image that is not
 // canonical (Finding.NonCanonical). Each also holds the eav_data rows a bound
-// attribute kept from before its promotion, which the read still decodes.
+// attribute kept from before its promotion to the EAV rules: no read decodes
+// them since #742, but backfill-promotion moves them into the column by
+// those rules.
 func censusPostgres(ctx context.Context, q widthaudit.Querier, tables widthaudit.Tables, cache *schemameta.MetadataCache) ([]widthaudit.Finding, error) {
 	findings, err := widthaudit.Census(ctx, q, tables, widthaudit.TargetsWithRetainedEAV(cache))
 	if err != nil {

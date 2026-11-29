@@ -111,11 +111,12 @@ func Targets(cache *schemameta.MetadataCache) []Target {
 
 // TargetsWithRetainedEAV lists Targets plus the eav_data rows each
 // column-bound smallint/integer/bigint kept from before an EAV-to-bound
-// promotion, held to the declared width (see collectTargets). The OLTP read
-// decodes those rows under the declared type and refuses one outside it
-// (#729), so the baseline audit and validate-schema-consistency both census
-// them; a retained row's finding names no column and classifies as an
-// eav_data value.
+// promotion, held to the declared width (see collectTargets). No read
+// decodes those rows since #742, but backfill-promotion moves them into the
+// column by the EAV read's rules (#729), so the baseline audit holds them to
+// those rules; a retained row's finding names no column and classifies as an
+// eav_data value. validate-schema-consistency judges them against the
+// column instead.
 func TargetsWithRetainedEAV(cache *schemameta.MetadataCache) []Target {
 	return collectTargets(cache, targetStorage, true)
 }
@@ -126,10 +127,9 @@ func TargetsWithRetainedEAV(cache *schemameta.MetadataCache) []Target {
 //
 // With retainedEAV set, a column-bound attribute is also offered to storage
 // as if it were unbound. An EAV-to-bound promotion leaves the eav_data rows
-// written before it in place, and the whole-row read aggregates every
-// eav_data row of the row and decodes each under the declared type, bound
-// or not (internal.rowSelectWithAttributes, transform.fromPersistentRecord).
-// Such an attribute can then yield two targets, its column first.
+// written before it in place, and its backfill decodes each under the
+// declared type as the EAV read does (transform.PromotionImage, #742). Such
+// an attribute can then yield two targets, its column first.
 func collectTargets(cache *schemameta.MetadataCache, storage func(forma.AttributeMetadata) (forma.ValueType, string, bool), retainedEAV bool) []Target {
 	var targets []Target
 	for _, schemaName := range cache.ListSchemas() {

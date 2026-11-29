@@ -140,26 +140,26 @@ func TestReadRefusesEAVIntegerImageOutsideDeclaredType(t *testing.T) {
 	}
 }
 
-// A list element is its own eav_data record, held to the items type; an
-// eav_data record a column-bound attribute kept from before an EAV-to-bound
-// promotion is decoded under the declared type too, so it is held to it.
-func TestReadRefusesListElementAndRetainedEAVIntegerImages(t *testing.T) {
+// A list element is its own eav_data record, held to the items type.
+func TestReadRefusesListElementEAVIntegerImages(t *testing.T) {
 	ctx := context.Background()
-	for _, tc := range []struct {
-		name, attr string
-		attrID     int16
-		indices    string
-	}{
-		{"list element", "levels", 4, "1"},
-		{"retained record of a bound attribute", "qty", 5, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			row := seedEAVIntRow(t)
-			plantEAVImage(row, tc.attrID, tc.indices, eavIntImage{1001.5, "1001.5"})
-			_, err := row.em.Get(ctx, &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
-			assertEAVIntReadError(t, err, tc.attr, forma.ValueTypeInteger, "1001.5", row.rowID)
-		})
+	row := seedEAVIntRow(t)
+	plantEAVImage(row, 4, "1", eavIntImage{1001.5, "1001.5"})
+	_, err := row.em.Get(ctx, &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
+	assertEAVIntReadError(t, err, "levels", forma.ValueTypeInteger, "1001.5", row.rowID)
+}
+
+// An eav_data record of a column-bound attribute (one kept from before an
+// EAV-to-bound promotion) is no read's value (#742): the read answers the
+// column, so an image the declared type cannot hold there fails nothing.
+func TestReadIgnoresARetainedEAVIntegerImageOfABoundAttribute(t *testing.T) {
+	row := seedEAVIntRow(t)
+	plantEAVImage(row, 5, "", eavIntImage{1001.5, "1001.5"})
+	got, err := row.em.Get(context.Background(), &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
+	if err != nil {
+		t.Fatalf("Get over a retained record: %v", err)
 	}
+	assertEqualValue(t, "qty", int32(1), got.Attributes["qty"])
 }
 
 // The declared type's own bounds read exactly, from a plain token and from

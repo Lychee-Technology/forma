@@ -71,16 +71,17 @@ func parseWidthExportCutover(value string) (int64, error) {
 }
 
 // checkIntegerWidthExports reports every stored integer outside its
-// contract as a failure: an eav_data smallint/integer image its declared
-// type cannot hold, an EAV-only attribute's or one a column-bound attribute
-// kept from before its promotion (#729), with whether its parquet copy also predates the
-// #384 export (#501); a bigint's float64 image past ±2^53 or non-integral,
-// in eav_data or a double_* column (#618); and a smallint or integer image
-// a wider bound column holds that its declared type cannot (#708). Each is
-// repaired by rewriting the attribute, never by a re-flush.
+// contract as a failure: an EAV-only attribute's eav_data smallint/integer
+// image its declared type cannot hold (#729), with whether its parquet copy
+// also predates the #384 export (#501); a bigint's float64 image past ±2^53
+// or non-integral, in eav_data or a double_* column (#618); and a smallint
+// or integer image a wider bound column holds that its declared type cannot
+// (#708). Each is repaired by rewriting the attribute, never by a re-flush.
+// An eav_data record of a column-bound attribute is no read's value (#742);
+// checkRetainedRecords judges it against the column instead.
 func (v schemaConsistencyValidator) checkIntegerWidthExports(ctx context.Context, cache *schemameta.MetadataCache) ([]validationIssue, error) {
 	tables := widthaudit.Tables{EAV: v.eavTable, EntityMain: v.widths.entityMainTable, ChangeLog: v.widths.changeLogTable}
-	findings, err := widthaudit.Census(ctx, v.pool, tables, widthaudit.TargetsWithRetainedEAV(cache))
+	findings, err := widthaudit.Census(ctx, v.pool, tables, widthaudit.Targets(cache))
 	if err != nil {
 		return nil, fmt.Errorf("integer-width census: %w", err)
 	}

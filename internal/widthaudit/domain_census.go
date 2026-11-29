@@ -23,7 +23,8 @@ import (
 //     value_numeric; the read refuses a value in the other column
 //     (transform.extractValueFromEAVRecord). That holds for every EAV-only
 //     attribute, and for the eav_data rows a bound attribute kept from
-//     before its promotion, so each one is a target here.
+//     before its promotion, which its backfill decodes by the same rule
+//     (#742), so each one is a target here.
 //   - A uuid in value_text must parse (uuid.Parse, sqlutil.UUIDTextPattern).
 //   - A bool in value_numeric must be finite (transform.finiteBoolInput),
 //     which is numeric's domain: float64Overflow bounds it the same way.

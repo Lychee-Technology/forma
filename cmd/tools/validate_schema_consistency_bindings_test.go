@@ -108,13 +108,10 @@ func TestValidateSchemaConsistencyReportsNarrowSystemAliases(t *testing.T) {
 		  "removed":{"attributeID":3,"valueType":"bigint","column_binding":{"col_name":"ltbase_deleted_at"}},
 		  "kind":{"attributeID":5,"valueType":"smallint","column_binding":{"col_name":"ltbase_schema_id"}},
 		  "name":{"attributeID":6,"valueType":"text","column_binding":{"col_name":"text_01"}}}`)
+	// No alias is an integer-width census target: a system column holds the
+	// store's value, and an eav_data record of a bound attribute is no
+	// read's value (#742).
 	mock := newSchemaConsistencyMock(t, pgxmock.NewRows([]string{"schema_id", "attr_id", "record_count"}))
-	// The integer-width census still offers each integer alias's retained
-	// eav_data rows (widthaudit.collectTargets); it finds none here.
-	mock.ExpectQuery(`SELECT e\.schema_id, e\.attr_id, e\.row_id, e\.array_indices, e\.value_numeric::text`).
-		WithArgs(int16(100), int16(1), "-2147483648", "2147483647", int16(100), int16(2), "-32768", "32767",
-			int16(100), int16(3), "-9007199254740992", "9007199254740992", int16(100), int16(5), "-32768", "32767").
-		WillReturnRows(widthCensusRows())
 
 	var out strings.Builder
 	validator := schemaConsistencyValidator{

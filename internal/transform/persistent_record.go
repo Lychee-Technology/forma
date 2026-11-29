@@ -163,8 +163,9 @@ func (t *persistentRecordTransformer) fromPersistentRecord(ctx context.Context, 
 		}
 	}
 
-	// Add EAV attributes
-	attributes = append(attributes, record.OtherAttributes...)
+	// Add EAV attributes. A column-bound attribute reads its column alone,
+	// so a record it kept in eav_data is not one of them (unboundRecords).
+	attributes = append(attributes, unboundRecords(cache, record.OtherAttributes)...)
 
 	// Convert EAVRecords to EntityAttributes
 	valueOf := decodeRecordValue

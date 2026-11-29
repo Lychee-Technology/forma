@@ -21,6 +21,8 @@ Forma Tools CLI
 - `apply-schema`：按 D2 类型规则把修改后的 schema 声明记录为下一个 generation（#733）。
 - `baseline-schema`：审计已存储的 PostgreSQL 与 parquet 数据，为尚无 generation 的 schema 记录第一个 generation（升级步骤，#733）。
 - `migrate-rfc3339`：把已退役的 `iso8601` 编码存储的整秒图像改写为 `rfc3339` 图像（#842）。须先停止所有写入方。
+- `backfill-promotion`：在 EAV 提升为列绑定（EAV-to-bound promotion）生效前，把该属性的 `eav_data` 值复制到主表列；
+  `--cleanup` 在新版本运行后删除列中已有的值（#742）。见下文 `backfill-promotion`。须先停止所有写入方。
 - `cdc-flush`：把未刷新的 `change_log` 条目导出为 delta parquet，按 Protocol V2 发布不可变的 manifest 代际，
   并在推进该 schema 发布记录的同一事务里标记这些条目（`docs/publication-protocol-v2.md`）。见下文 `cdc-flush 与 cdc-init`。
 - `cdc-init`：把 schema 的存活行全量导出为 base parquet，发布 `init` 代际，再按导出版本移交其未刷新条目；从不清空 `change_log`。
@@ -38,7 +40,7 @@ Forma Tools CLI
   - `valueType`↔column-encoding 绑定无法 round-trip 的情况（#459）；
   - `eav_data` 中未知的 `attr_id`、存储列错位、list 属性下残留的标量行；
   - EAV-only `smallint`/`integer`/`bigint` 值超出声明宽度或非整数（#501）；自 #729 起 OLTP 读取会拒绝
-    超出声明类型的 EAV `smallint`/`integer`（含 list 元素与提升为绑定列前遗留的 `eav_data` 行），
+    超出声明类型的 EAV-only `smallint`/`integer`（含 list 元素），
     每一条都报为失败，需通过 API 重写；
     绑定到 `double_*` 列的 `bigint` 值超出 ±2^53 或非整数（#618，读取 `-entity-main-table`，
     报告行、属性与列名；存在此类绑定而表名为空时报错）；
@@ -49,6 +51,9 @@ Forma Tools CLI
     `-width-export-cutover`（RFC3339）为 #384 导出开始生效的时间，早于它导出的行会额外标注其 parquet 副本已过期，
     不改变判定；`-requeue-stale-width-exports` 已于 #729 停用：重新刷新无法修复任何一条报告，
     该标志仍被接受但不再重新排队任何行，只打印原因。
+  - 绑定主表列的属性在 `eav_data` 中的记录（#742，读取 `-entity-main-table`）：每条路由都只从列读取绑定属性，
+    因此列中没有的记录（列为 NULL、列中是另一个值、或无法无损写入该列）逐行报为失败，类别名指明 EAV-to-bound promotion；
+    列中已有的记录作为信息提示，由 `backfill-promotion --cleanup` 删除；
   - 以 `rfc3339` 编码绑定的 `date`/`datetime` 列中不是其时刻规范图像（`rfc3339.Image`）的每个图像（#842，读取 `-entity-main-table`）：
     OLTP 读取拒绝的图像（含形状规范但日期不存在的 `2024-02-30T03:04:05.250Z`），以及能读取但不规范的图像（带偏移、
     非三位小数、整秒图像、亚毫秒小数、偏移后超出 0000–9999 年的时刻）。后者在 PostgreSQL 路由（比较文本）与 DuckDB 层（比较时刻）上的结果可能不同。
@@ -181,6 +186,11 @@ apply-schema
 `iso8601` 改为 `rfc3339`（同一列，#842）按仅改绑定的变更允许；但只要该列仍有整秒形状的图像（`YYYY-MM-DDThh:mm:ssZ`，包括工具留下待修复的无效图像），`apply-schema`
 就拒绝，并列出 schema、属性、列与剩余行数，提示先运行 `migrate-rfc3339`。计数使用该工具自己的目标查询，读取 `-entity-main-table`。
 
+把 active generation 中仅 EAV 的属性在同一类型下绑定到主表列（EAV-to-bound promotion，#742）同样读取存储的数据：只要该 schema 有任何一行的列
+与该属性的 `eav_data` 记录不一致（列为 NULL、列中是另一个值、行没有记录而列中有值、或记录无法无损写入该列），`apply-schema` 就拒绝，
+列出 schema、属性、列与各类行数，提示先停止写入方并运行 `backfill-promotion`。判断在记录 generation 的同一事务里、使用该工具自己的判定进行，
+读取 `-entity-main-table` 与 `-eav-table`。
+
 主表列不会从一个属性转交给另一个属性（#741）：主表列里存的值不带属性标记，绑定到该列的属性会把其中所有值读成自己的。
 只要该 schema 记录过的任何一个 generation 曾把某个主表列绑定给别的属性，`apply-schema` 就拒绝把一个属性新绑定到该列——无论那个属性的条目
 已从 attributes 文件中手工删除、被改到别的列或改为仅 EAV、已在更早的 apply 中移走，还是在同一次 apply 中移走。拒绝信息列出 schema、列、
@@ -206,7 +216,8 @@ generation 上。retired 属性不会被读取、写入、flush 或投影，因�
 - `-schema-dir`（`SCHEMA_DIR`，必填）：JSON Schema 目录。
 - `-schema`：只处理这个已注册的 schema；省略时处理全部。
 - `-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）。
-- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339` 时读取。
+- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）：仅在声明把 `iso8601` 改为 `rfc3339`，或包含 EAV-to-bound promotion 时读取。
+- `-eav-table`（`EAV_TABLE`，默认 `eav_dev`）：仅在声明包含 EAV-to-bound promotion 时读取。
 - `-dry-run`：只报告将要记录的变更，不写入。
 
 示例：
@@ -215,7 +226,7 @@ generation 上。retired 属性不会被读取、写入、flush 或投影，因�
 
 baseline-schema
 ---------------
-已有部署升级到带 generation 账本的版本前运行一次（#733）：按 OLTP 读取自身的规则审计 PostgreSQL（含 list 元素）：宽度普查（width census）；`numeric` 与 EAV 中的 `bool` 须为有限 float64（拒绝 NaN、无穷大或超出 float64 的值）；EAV 中的 `date`/`datetime` 须为 ±2^53 内的整数毫秒；EAV 中的 `uuid` 须能被 `uuid.Parse` 解析；值不得存放在另一个 `eav_data` 值列中；`bool_text` 列只能是 `"1"`/`"0"`，`rfc3339` 列须能按 RFC 3339 解析；能解析但不是其时刻规范图像的 `rfc3339` 图像逐行报告（附修复类别），但不拒绝基线（#842）。绑定主表列的属性在 EAV 提升为列绑定之前写入的 `eav_data` 行仍会被读取，同样按上述 EAV 规则审计。完整解码每个存活的 parquet 对象并按声明的值域扫描（含 list 元素），
+已有部署升级到带 generation 账本的版本前运行一次（#733）：按 OLTP 读取自身的规则审计 PostgreSQL（含 list 元素）：宽度普查（width census）；`numeric` 与 EAV 中的 `bool` 须为有限 float64（拒绝 NaN、无穷大或超出 float64 的值）；EAV 中的 `date`/`datetime` 须为 ±2^53 内的整数毫秒；EAV 中的 `uuid` 须能被 `uuid.Parse` 解析；值不得存放在另一个 `eav_data` 值列中；`bool_text` 列只能是 `"1"`/`"0"`，`rfc3339` 列须能按 RFC 3339 解析；能解析但不是其时刻规范图像的 `rfc3339` 图像逐行报告（附修复类别），但不拒绝基线（#842）。绑定主表列的属性在 EAV 提升为列绑定之前写入的 `eav_data` 行同样按上述 EAV 规则审计：自 #742 起读取不再使用它们，但 `backfill-promotion` 会按同样的规则把它们写入列。完整解码每个存活的 parquet 对象并按声明的值域扫描（含 list 元素），
 数据与当前声明不符或无法读取时拒绝且不记录任何内容；通过后为尚无 generation 的 schema 记录 generation 1。已有 generation 的 schema 被跳过。
 运行前须已有账本表（PostgreSQL 上运行 `init-db`；DSQL 上按 `docs/schema-evolution.md` 手工建表）。
 基线是离线的：运行前须停止旧版本中所有写入的服务端、Lambda 与嵌入方，以及所有 `cdc-flush`、`cdc-init` 运行，并暂停 compactor 与 `manifest-reconcile --gc`，直到新版本取代它们为止。旧版本没有启动门禁，它在基线期间或之后写入的值不会被审计。记录基线的事务会再次读取每个
@@ -265,6 +276,49 @@ migrate-rfc3339
 示例：
 - `go run ./cmd/tools migrate-rfc3339 -dry-run`
 - `go run ./cmd/tools migrate-rfc3339 -entity-main-table entity_main`
+
+backfill-promotion
+------------------
+EAV 提升为列绑定（EAV-to-bound promotion）把仅 EAV 的属性在同一类型下绑定到主表列。自 #742 起，每条路由（整行读取、更新的合并基、
+PostgreSQL 路由的过滤与排序、唯一键、CDC 导出）都只从列读取绑定属性，因此提升生效前必须把提升之前写入的值移入列。完整说明见
+`docs/schema-evolution.md` 的 "EAV-to-bound promotion" 一节。
+
+不带 `--cleanup` 时（回填）：对 `-schema-dir` 中的声明绑定到主表列、而 active generation 记录为仅 EAV 的每个属性（含已退役属性），
+让该 schema 每一行的列与该属性的 `eav_data` 记录一致：列为 NULL 或是另一个值时写入记录的图像，行没有记录而列中有值时清空该列
+（生效前没有属性绑定到该列，#741 保证账本从未把该列记录给别的属性）。记录本身保留，旧版本的读取方仍可读取。图像由
+`transform.PromotionImage` 计算：按仅 EAV 的读取解码，用写入路径自身的规则存入列，再按列读取读回，读回的值不同即拒绝；
+`value_numeric` 的精确值不等于其 float64 图像时同样拒绝。无法无损写入的记录、同一行的多条记录或数组元素逐行列出并保持不变。
+只要仍有不一致的行就以非零状态退出（`-dry-run` 也是），`apply-schema` 也会拒绝。`apply-schema` 拒绝的声明（例如绑定到别的属性用过的列）
+工具同样拒绝，不写入任何内容。
+
+每页至多 `-batch-size`（默认 1000，上限 1499：一行是两处改动，低于 Aurora DSQL 每事务 3000 行的限制）行，各自一个事务：先锁定该页的
+`entity_main` 行再读取（与写入方修改 `eav_data` 前锁定行的方式相同），因此并发的 `Unset` 或更新先提交、本页读到其结果，
+不会把已清除的值写回。不标记 `change_log`：值不变，已刷新行的 parquet 副本即从该记录导出。
+
+带 `--cleanup` 时（清理）：对 active generation 绑定的每个属性，删除列中已有的 `eav_data` 记录，保留并列出列中没有的记录
+（没有任何路由会读取它们），有保留时以非零状态退出。须在旧版本的进程全部停止后运行。`--adopt-retained` 先把记录的图像写入为 NULL 的列再删除记录，
+仅用于 #742 之前已提升的部署（旧读取在列为 NULL 时读取记录），须先停止所有写入方；列中已是另一个值的行不会被覆盖。
+
+工具无法检测仍在运行的写入方。完整步骤：
+1. 停止该 schema 的所有写入方，运行 `backfill-promotion -schema-dir <新声明>`，修复它列出的行后重新运行；
+2. 用同一声明运行 `apply-schema`；
+3. 启动新版本（门禁拒绝仍加载仅 EAV 声明的进程）；
+4. 旧版本的进程全部停止后，运行 `backfill-promotion --cleanup`。
+
+选项（数据库选项及其环境变量默认值与 `apply-schema` 相同）：
+- `-schema-dir`（`SCHEMA_DIR`）：新声明所在目录；回填必填。
+- `-schema`：只处理这个已注册的 schema；省略时处理全部。
+- `-schema-table`（`SCHEMA_TABLE`，默认 `schema_registry`）。
+- `-entity-main-table`（`ENTITY_MAIN_TABLE`，默认 `entity_main_dev`）。
+- `-eav-table`（`EAV_TABLE`，默认 `eav_dev`）。
+- `-batch-size`：每个事务判断并写入的行数。
+- `--cleanup`、`--adopt-retained`：见上文。
+- `-dry-run`：只判断并列出，不写入。
+
+示例：
+- `go run ./cmd/tools backfill-promotion -schema-dir schemas -dry-run`
+- `go run ./cmd/tools backfill-promotion -schema-dir schemas`
+- `go run ./cmd/tools backfill-promotion --cleanup`
 
 build-unique-keys
 -----------------

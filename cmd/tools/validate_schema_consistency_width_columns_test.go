@@ -5,7 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/pashagolub/pgxmock/v4"
+
+	"github.com/lychee-technology/forma/internal/eavpromote"
 )
 
 // boundBigintSchemaDir writes a contact schema with an EAV-only bigint, big
@@ -29,17 +32,15 @@ func columnCensusRows() *pgxmock.Rows {
 func ptr[T any](v T) *T { return &v }
 
 // boundBigintEAVCensusArgs are the eav_data census targets of
-// boundBigintSchemaDir: big, and the eav_data rows ratio and qty may have
-// kept from before their promotion, each at its declared width (#729).
+// boundBigintSchemaDir: big alone. An eav_data record of the bound ratio or
+// qty is no read's value (#742), so checkRetainedRecords judges it instead.
 var boundBigintEAVCensusArgs = []any{
 	int16(100), int16(2), "-9007199254740992", "9007199254740992",
-	int16(100), int16(3), "-9007199254740992", "9007199254740992",
-	int16(100), int16(4), "-2147483648", "2147483647",
 }
 
 // newBoundBigintMock wires validator.run's five fixed queries and an empty
-// eav_data census over big and the retained rows of ratio and qty, then the
-// entity_main census over ratio (#618) and qty (#708) returning census.
+// eav_data census over big, then the entity_main census over ratio (#618)
+// and qty (#708) returning census.
 func newBoundBigintMock(t *testing.T, census *pgxmock.Rows) pgxmock.PgxPoolIface {
 	t.Helper()
 	return newBoundBigintMockWithEAV(t, widthCensusRows(), census)
@@ -169,24 +170,49 @@ func TestValidateSchemaConsistencyBoundBigIntNeedsEntityMainTable(t *testing.T) 
 	}
 }
 
-// TestValidateSchemaConsistencyFailsRetainedEAVInteger: an eav_data row a
-// column-bound integer kept from before its promotion is decoded under the
-// declared type, so the OLTP read refuses it when the type cannot hold it
-// (#729). The census reports it as an eav_data value, naming no column.
-func TestValidateSchemaConsistencyFailsRetainedEAVInteger(t *testing.T) {
-	mock := newBoundBigintMockWithEAV(t,
-		widthCensusRows().AddRow(int16(100), int16(4), widthRowA, "", "1001.5", false, int64(0)),
-		columnCensusRows())
+// TestValidateSchemaConsistencyJudgesRetainedRecordsAgainstTheColumn: an
+// eav_data record of a column-bound attribute is no read's value (#742).
+// The validator judges each one as backfill-promotion --cleanup does: a
+// record its column holds is informational, and a record it does not hold
+// fails, by row, under the promotion's category. A record the column cannot
+// hold losslessly (an integer with a fraction) is one of those, and is no
+// longer an integer-width finding.
+func TestValidateSchemaConsistencyJudgesRetainedRecordsAgainstTheColumn(t *testing.T) {
+	mirrored := uuid.MustParse("00000000-0000-0000-0000-0000000007b2")
+	mock := newSchemaConsistencyMock(t, attrCensusRows().AddRow(int16(100), int16(4), int64(2)))
+	mock.ExpectQuery(`SELECT e\.schema_id, e\.attr_id, e\.row_id, e\.array_indices, e\.value_numeric::text`).
+		WithArgs(boundBigintEAVCensusArgs...).
+		WillReturnRows(widthCensusRows())
+	mock.ExpectQuery(`SELECT m\.ltbase_schema_id, w\.attr_id, m\.ltbase_row_id, v\.image,[\s\S]*FROM "entity_main_dev" AS m`).
+		WithArgs(int16(100), int16(3), "double_01", int64(-9007199254740992), int64(9007199254740992),
+			int16(100), int16(4), "bigint_01", int64(-2147483648), int64(2147483647)).
+		WillReturnRows(columnCensusRows())
+	mock.ExpectQuery(`SELECT DISTINCT e\.row_id FROM "eav_data_dev" AS e`).
+		WithArgs(int16(100), int16(4), eavpromote.BatchSize).
+		WillReturnRows(pgxmock.NewRows([]string{"row_id"}).AddRow(widthRowA).AddRow(mirrored))
+	mock.ExpectQuery(`SELECT m\.ltbase_row_id, m\."bigint_01", e\.array_indices, e\.value_text, e\.value_numeric::text`).
+		WithArgs(int16(100), int16(4), []uuid.UUID{widthRowA, mirrored}).
+		WillReturnRows(pgxmock.NewRows(strings.Fields("ltbase_row_id bigint_01 array_indices value_text value_numeric")).
+			AddRow(widthRowA, (*int64)(nil), ptr(""), (*string)(nil), ptr("1001.5")).
+			AddRow(mirrored, ptr(int64(7)), ptr(""), (*string)(nil), ptr("7")))
 
 	var out strings.Builder
 	err := newBoundBigintValidator(t, mock, &out, widthAuditOptions{}).run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "1 issue(s)") {
-		t.Fatalf("expected one retained-row failure, got %v", err)
+		t.Fatalf("expected one retained-record failure, got %v\n%s", err, out.String())
 	}
-	want := eavIntegerRefused + ", in eav_data_dev: schema=contact schema_id=100 attr_id=4 attribute=qty declared=integer row_id=" +
-		widthRowA.String() + " value=1001.5"
-	if got := out.String(); !strings.Contains(got, want) || strings.Contains(got, "column=") {
-		t.Fatalf("output missing %q or names a column, got %q", want, got)
+	got := out.String()
+	for _, want := range []string{
+		"- " + retainedLostCategory + " in eav_data_dev: schema=contact schema_id=100 attr_id=4 attribute=qty column=bigint_01 row " +
+			widthRowA.String() + ": record the column cannot hold losslessly; record holds value_numeric 1001.5",
+		"- " + retainedHeldCategory + " in eav_data_dev: schema=contact schema_id=100 attr_id=4 attribute=qty column=bigint_01 rows=1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, eavIntegerRefused) {
+		t.Fatalf("a retained record must not be an integer-width finding:\n%s", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet db expectations: %v", err)
