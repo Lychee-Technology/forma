@@ -44,7 +44,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/sqlutil"
 )
 
@@ -75,6 +74,8 @@ const ddl = `CREATE TABLE IF NOT EXISTS %s (
 		drain_ms            BIGINT   NOT NULL DEFAULT 0,
 		writer_floor        BIGINT   NOT NULL DEFAULT 0,
 		verified_generation BIGINT   NOT NULL DEFAULT 0,
+		freeze_seq          BIGINT   NOT NULL DEFAULT 0,
+		backfilled_seq      BIGINT   NOT NULL DEFAULT 0,
 		PRIMARY KEY (schema_id)
 	)`
 
@@ -116,12 +117,19 @@ type State struct {
 	// VerifiedGeneration is the generation verified to hold no eav_data
 	// record a bound column does not hold, 0 when none is.
 	VerifiedGeneration int64
+	// FreezeSeq numbers the freezes of the schema: each Freeze that raises a
+	// lowered fence advances it, so a fence released and raised again is
+	// told from the one a backfill pass and an activation were judged under.
+	FreezeSeq int64
+	// BackfilledSeq is the FreezeSeq of the last freeze a backfill pass
+	// completed under (MarkBackfilled).
+	BackfilledSeq int64
 }
 
 // Frozen reports a raised fence.
 func (s State) Frozen() bool { return s.FrozenAt != 0 }
 
-const selectColumns = `schema_id, frozen_at, drain_ms, writer_floor, verified_generation`
+const selectColumns = `schema_id, frozen_at, drain_ms, writer_floor, verified_generation, freeze_seq, backfilled_seq`
 
 // Read answers schemaID's state, the zero State when it has no row.
 func Read(ctx context.Context, q Querier, registry string, schemaID int16) (State, error) {
@@ -142,10 +150,7 @@ func read(ctx context.Context, q Querier, registry, filter string, args ...any) 
 	if err != nil {
 		return nil, readError(registry, err)
 	}
-	states, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (State, error) {
-		var s State
-		return s, row.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration)
-	})
+	states, err := pgx.CollectRows(rows, scanState)
 	if err != nil {
 		return nil, readError(registry, err)
 	}
@@ -156,6 +161,13 @@ func read(ctx context.Context, q Querier, registry, filter string, args ...any) 
 	return out, nil
 }
 
+// scanState scans one row of selectColumns.
+func scanState(row pgx.CollectableRow) (State, error) {
+	var s State
+	err := row.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration, &s.FreezeSeq, &s.BackfilledSeq)
+	return s, err
+}
+
 func readError(registry string, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
@@ -164,158 +176,7 @@ func readError(registry string, err error) error {
 	return fmt.Errorf("read the promotion state table %s: %w", Table(registry), err)
 }
 
-// DrainFor answers how long a freeze on engine waits for the writes that
-// began before it.
-func DrainFor(engine forma.DatabaseEngine) time.Duration {
-	if engine.Resolved() == forma.EngineAuroraDSQL {
-		return DSQLDrain
-	}
-	return 0
-}
-
-// Freeze raises schemaID's fence and commits it. On PostgreSQL it first
-// takes the fence lock exclusively, so it commits only once every write
-// that passed Fence.Check has ended. A schema already frozen keeps the time
-// it was frozen at, so a re-run does not restart the drain.
-func Freeze(ctx context.Context, db Beginner, engine forma.DatabaseEngine, registry string, schemaID int16) error {
-	tx, err := db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin the freeze of schema id %d: %w", schemaID, err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if engine.Resolved() == forma.EnginePostgreSQL {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, $2)", int32(lockClass), int32(schemaID)); err != nil {
-			return fmt.Errorf("wait for the writers of schema id %d: %w", schemaID, err)
-		}
-	}
-	if _, err := tx.Exec(ctx, freezeSQL(registry), schemaID, DrainFor(engine).Milliseconds()); err != nil {
-		return fmt.Errorf("freeze the writers of schema id %d: %w", schemaID, err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit the freeze of schema id %d: %w", schemaID, err)
-	}
-	return nil
-}
-
-// Remaining answers how much longer a write that began before schemaID's
-// freeze can commit, on the database clock, and whether the schema is
-// frozen at all.
-func Remaining(ctx context.Context, q Querier, registry string, schemaID int16) (time.Duration, bool, error) {
-	rows, err := q.Query(ctx, remainingSQL(registry), schemaID)
-	if err != nil {
-		return 0, false, readError(registry, err)
-	}
-	left, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return 0, false, readError(registry, err)
-	}
-	if len(left) == 0 {
-		return 0, false, nil
-	}
-	return time.Duration(left[0]) * time.Millisecond, true, nil
-}
-
-// ErrNotFrozen reports a schema whose fence is down, or not yet drained,
-// where an activation needs it raised and drained.
-var ErrNotFrozen = errors.New("the schema's writers are not fenced")
-
-// Drained answers nil when schemaID is frozen and every write that began
-// before the freeze has ended, and ErrNotFrozen otherwise.
-func Drained(ctx context.Context, q Querier, registry string, schemaID int16) error {
-	left, frozen, err := Remaining(ctx, q, registry, schemaID)
-	if err != nil {
-		return err
-	}
-	if !frozen {
-		return fmt.Errorf("schema id %d is not frozen: %w", schemaID, ErrNotFrozen)
-	}
-	if left > 0 {
-		return fmt.Errorf("schema id %d was frozen too recently: a write that began before the freeze can commit for %s more: %w",
-			schemaID, left.Round(time.Second), ErrNotFrozen)
-	}
-	return nil
-}
-
-// WaitDrained waits until Drained answers nil, sleeping on the database
-// clock's answer, and returns at once when the schema is not frozen.
-func WaitDrained(ctx context.Context, q Querier, registry string, schemaID int16) error {
-	for {
-		left, frozen, err := Remaining(ctx, q, registry, schemaID)
-		if err != nil {
-			return err
-		}
-		if !frozen {
-			return fmt.Errorf("schema id %d is not frozen: %w", schemaID, ErrNotFrozen)
-		}
-		if left == 0 {
-			return nil
-		}
-		timer := time.NewTimer(left)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return fmt.Errorf("wait for the writers of schema id %d to drain: %w", schemaID, ctx.Err())
-		case <-timer.C:
-		}
-	}
-}
-
-// Release lowers schemaID's fence without activating anything. The caller
-// commits tx.
-func Release(ctx context.Context, tx Execer, registry string, schemaID int16) error {
-	if _, err := tx.Exec(ctx, releaseSQL(registry), schemaID); err != nil {
-		return fmt.Errorf("release the writers of schema id %d: %w", schemaID, err)
-	}
-	return nil
-}
-
-// Activate lowers schemaID's fence and refuses every write of a process
-// that loaded a generation before generation, in the transaction tx that
-// records it. The caller commits tx.
-func Activate(ctx context.Context, tx Execer, registry string, schemaID int16, generation int64) error {
-	if _, err := tx.Exec(ctx, activateSQL(registry), schemaID, generation); err != nil {
-		return fmt.Errorf("activate generation %d for the writers of schema id %d: %w", generation, schemaID, err)
-	}
-	return nil
-}
-
-// MarkVerified records that generation of schemaID holds no eav_data record
-// a bound column does not hold. The caller commits tx.
-func MarkVerified(ctx context.Context, tx Execer, registry string, schemaID int16, generation int64) error {
-	if _, err := tx.Exec(ctx, markSQL(registry), schemaID, generation); err != nil {
-		return fmt.Errorf("mark generation %d of schema id %d verified: %w", generation, schemaID, err)
-	}
-	return nil
-}
-
-// The statements, each built once per call from the registry's name.
-
+// readSQL reads every column of the state table.
 func readSQL(registry string) string {
 	return fmt.Sprintf("SELECT %s FROM %s", selectColumns, Table(registry))
-}
-
-// freezeSQL raises the fence, keeping the time an earlier freeze recorded.
-func freezeSQL(registry string) string {
-	return fmt.Sprintf(`INSERT INTO %s AS s (schema_id, frozen_at, drain_ms) VALUES ($1, %s, $2)
-ON CONFLICT (schema_id) DO UPDATE SET
-  frozen_at = CASE WHEN s.frozen_at = 0 THEN EXCLUDED.frozen_at ELSE s.frozen_at END,
-  drain_ms = GREATEST(s.drain_ms, EXCLUDED.drain_ms)`, Table(registry), nowMillis)
-}
-
-func remainingSQL(registry string) string {
-	return fmt.Sprintf("SELECT GREATEST(frozen_at + drain_ms - %s, 0) FROM %s WHERE schema_id = $1 AND frozen_at <> 0", nowMillis, Table(registry))
-}
-
-func releaseSQL(registry string) string {
-	return fmt.Sprintf("UPDATE %s SET frozen_at = 0, drain_ms = 0 WHERE schema_id = $1", Table(registry))
-}
-
-func activateSQL(registry string) string {
-	return fmt.Sprintf(`INSERT INTO %s AS s (schema_id, writer_floor) VALUES ($1, $2)
-ON CONFLICT (schema_id) DO UPDATE SET frozen_at = 0, drain_ms = 0, writer_floor = GREATEST(s.writer_floor, EXCLUDED.writer_floor)`, Table(registry))
-}
-
-func markSQL(registry string) string {
-	return fmt.Sprintf(`INSERT INTO %s (schema_id, verified_generation) VALUES ($1, $2)
-ON CONFLICT (schema_id) DO UPDATE SET verified_generation = EXCLUDED.verified_generation`, Table(registry))
 }

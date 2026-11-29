@@ -230,7 +230,9 @@ func TestBackfillPromotionMirrorsTheRecordsBeforeApplyRecordsTheBinding(t *testi
 	if n := len(lt.records(t, 3)); n != 2 {
 		t.Fatalf("the backfill must keep every record, %d of status remain", n)
 	}
-	lt.requireRefused(t, 1, "attribute qty (id 2) column integer_01: the EAV-to-bound promotion is refused while 1 row(s)")
+	// A pass that left a row unmirrored is not complete: the apply refuses
+	// until a pass completes under this freeze (R2-F2).
+	lt.requireRefused(t, 1, "no backfill pass has completed since its fence was raised")
 
 	// The repair: the operator decides the value while the writers are fenced.
 	lt.exec1(t, fmt.Sprintf("UPDATE %s SET value_numeric = 1001 WHERE row_id = $1 AND attr_id = 2", quoteIdentifier(lt.opts.eavTable)), fraction)

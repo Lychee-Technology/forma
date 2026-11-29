@@ -152,12 +152,14 @@ func backfillPromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerTool
 		fmt.Fprintln(out, "No declaration binds an attribute its active generation records EAV-only; nothing to backfill.")
 		return nil
 	}
+	var seqs map[int16]int64
 	if !run.DryRun {
-		if err := fencePromotions(ctx, pool, opts, run.Engine, targets, out); err != nil {
+		if seqs, err = fencePromotions(ctx, pool, opts, run.Engine, targets, out); err != nil {
 			return err
 		}
 	}
 	var left int64
+	unmirrored := make(map[int16]int64)
 	for _, t := range targets {
 		report, err := eavpromote.Backfill(ctx, pool, opts.promotionTables(), t, run)
 		if err != nil {
@@ -175,13 +177,36 @@ func backfillPromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerTool
 		if n := report.Unmirrored(); n > 0 {
 			fmt.Fprintf(out, "  %d row(s) do not mirror the record: %s\n", n, report.Summary())
 			left += n
+			unmirrored[t.SchemaID] += n
 		}
+	}
+	if err := recordPasses(ctx, pool, opts, targets, seqs, unmirrored); err != nil {
+		return err
 	}
 	if left > 0 {
 		return promotionLeft(left, run.DryRun)
 	}
 	fmt.Fprintln(out, "Every row mirrors its record: run apply-schema with this declaration, which activates the binding and lowers "+
 		"the fence, then start the new release.")
+	return nil
+}
+
+// recordPasses records the pass complete under each schema's freeze whose
+// targets all mirror (markBackfilled). A dry run froze nothing and records
+// nothing.
+func recordPasses(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, targets []eavpromote.Target,
+	seqs map[int16]int64, unmirrored map[int16]int64) error {
+	done := make(map[int16]bool)
+	for _, t := range targets {
+		seq, fenced := seqs[t.SchemaID]
+		if !fenced || done[t.SchemaID] || unmirrored[t.SchemaID] > 0 {
+			continue
+		}
+		done[t.SchemaID] = true
+		if err := markBackfilled(ctx, pool, opts, t, seq); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

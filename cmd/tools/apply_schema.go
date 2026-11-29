@@ -128,7 +128,8 @@ func applySchemas(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOption
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	plans, refusals, err := planSchemas(ctx, tx, opts)
+	armed := make(map[int16]int64)
+	plans, refusals, err := planSchemas(ctx, tx, opts, armed)
 	if err != nil {
 		return err
 	}
@@ -144,7 +145,7 @@ func applySchemas(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOption
 		fmt.Fprintln(out, "Dry run: no generation was recorded.")
 		return nil
 	}
-	recorded, err := recordPlans(ctx, tx, opts.schemaTable, plans)
+	recorded, err := recordPlans(ctx, tx, opts.schemaTable, plans, armed)
 	if err != nil {
 		return err
 	}
@@ -157,7 +158,10 @@ func applySchemas(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOption
 	return nil
 }
 
-func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]schemaledger.Plan, []string, error) {
+// planSchemas judges every selected schema in tx. armed receives, for each
+// schema with a pending EAV-to-bound promotion, the freeze its rows were
+// judged under (unbackfilledPromotions), which the activation requires.
+func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions, armed map[int16]int64) ([]schemaledger.Plan, []string, error) {
 	targets, err := selectRegisteredSchemas(ctx, tx, opts)
 	if err != nil {
 		return nil, nil, err
@@ -189,7 +193,7 @@ func planSchemas(ctx context.Context, tx pgx.Tx, opts ledgerToolOptions) ([]sche
 			return nil, nil, err
 		}
 		refusals = append(refusals, unmigrated...)
-		unbackfilled, err := unbackfilledPromotions(ctx, tx, opts, active, plan)
+		unbackfilled, err := unbackfilledPromotions(ctx, tx, opts, active, plan, armed)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -257,7 +261,7 @@ func printApplyPlans(out io.Writer, plans []schemaledger.Plan) {
 	}
 }
 
-func recordPlans(ctx context.Context, tx pgx.Tx, schemaTable string, plans []schemaledger.Plan) ([]string, error) {
+func recordPlans(ctx context.Context, tx pgx.Tx, schemaTable string, plans []schemaledger.Plan, armed map[int16]int64) ([]string, error) {
 	var recorded []string
 	for _, plan := range plans {
 		if plan.Unchanged() {
@@ -265,7 +269,7 @@ func recordPlans(ctx context.Context, tx pgx.Tx, schemaTable string, plans []sch
 		}
 		rec := schemaledger.Record{SchemaID: plan.SchemaID, From: plan.From, Hash: plan.Hash, Entries: plan.Entries,
 			RecordedBy: "apply-schema", Warnings: plan.Warnings()}
-		before, err := readPromotionState(ctx, tx, schemaTable, plan)
+		before, err := readPromotionState(ctx, tx, schemaTable, plan, armed)
 		if err != nil {
 			return nil, err
 		}

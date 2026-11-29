@@ -2,6 +2,7 @@ package promotionstate
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -44,6 +45,23 @@ func NewFence(engine forma.DatabaseEngine, registry string, loaded func(schemaID
 // COMMITTED wherever it reads under a lock, so the read sees a freeze that
 // committed while it waited.
 func (f *Fence) Check(ctx context.Context, tx pgx.Tx, schemaIDs ...int16) error {
+	return f.check(ctx, pgxQuerier{tx}, schemaIDs)
+}
+
+// CheckSQL is Check on a database/sql transaction: the CDC writer's
+// publication and handoff transactions, whose marks consume the change_log
+// entries a backfill queued (#742, cdcv2.Config.Fence).
+func (f *Fence) CheckSQL(ctx context.Context, tx *sql.Tx, schemaIDs ...int16) error {
+	return f.check(ctx, sqlQuerier{tx}, schemaIDs)
+}
+
+// stateQuerier is the one statement form check needs from either driver.
+type stateQuerier interface {
+	lock(ctx context.Context, keys []int32) error
+	states(ctx context.Context, registry string, ids []int16) ([]State, error)
+}
+
+func (f *Fence) check(ctx context.Context, q stateQuerier, schemaIDs []int16) error {
 	if f == nil || len(schemaIDs) == 0 {
 		return nil
 	}
@@ -55,23 +73,11 @@ func (f *Fence) Check(ctx context.Context, tx pgx.Tx, schemaIDs ...int16) error 
 		for i, id := range ids {
 			keys[i] = int32(id)
 		}
-		rows, err := tx.Query(ctx, sharedLockSQL, int32(lockClass), keys)
-		if err != nil {
-			return fmt.Errorf("take the promotion fence lock of schema ids %v: %w", ids, err)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
+		if err := q.lock(ctx, keys); err != nil {
 			return fmt.Errorf("take the promotion fence lock of schema ids %v: %w", ids, err)
 		}
 	}
-	rows, err := tx.Query(ctx, checkSQL(f.registry), ids)
-	if err != nil {
-		return readError(f.registry, err)
-	}
-	states, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (State, error) {
-		var s State
-		return s, row.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration)
-	})
+	states, err := q.states(ctx, f.registry, ids)
 	if err != nil {
 		return readError(f.registry, err)
 	}
@@ -83,17 +89,73 @@ func (f *Fence) Check(ctx context.Context, tx pgx.Tx, schemaIDs ...int16) error 
 	return nil
 }
 
+type pgxQuerier struct{ tx pgx.Tx }
+
+func (q pgxQuerier) lock(ctx context.Context, keys []int32) error {
+	rows, err := q.tx.Query(ctx, sharedLockSQL, int32(lockClass), keys)
+	if err != nil {
+		return err
+	}
+	rows.Close()
+	return rows.Err()
+}
+
+func (q pgxQuerier) states(ctx context.Context, registry string, ids []int16) ([]State, error) {
+	rows, err := q.tx.Query(ctx, checkSQL(registry), ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanState)
+}
+
+type sqlQuerier struct{ tx *sql.Tx }
+
+func (q sqlQuerier) lock(ctx context.Context, keys []int32) error {
+	rows, err := q.tx.QueryContext(ctx, sharedLockSQL, int32(lockClass), keys)
+	if err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	return rows.Err()
+}
+
+func (q sqlQuerier) states(ctx context.Context, registry string, ids []int16) ([]State, error) {
+	rows, err := q.tx.QueryContext(ctx, checkSQL(registry), ids)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []State
+	for rows.Next() {
+		var s State
+		if err := rows.Scan(&s.SchemaID, &s.FrozenAt, &s.DrainMillis, &s.WriterFloor, &s.VerifiedGeneration, &s.FreezeSeq, &s.BackfilledSeq); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
 func (f *Fence) admit(s State) error {
 	if s.Frozen() {
 		return fmt.Errorf("schema id %d: %w; retry once the promotion is applied or released "+
 			"(forma-tools apply-schema, or backfill-promotion --release)", s.SchemaID, ErrWritesFrozen)
 	}
-	if s.WriterFloor == 0 || f.loaded == nil {
+	if s.WriterFloor == 0 {
 		return nil
 	}
-	loaded, ok := f.loaded(s.SchemaID)
+	var loaded int64
+	ok := f.loaded != nil
+	if ok {
+		loaded, ok = f.loaded(s.SchemaID)
+	}
 	if !ok {
-		return nil
+		// Fail closed: a process that cannot say which generation it
+		// loaded cannot show it is not one a promotion superseded.
+		return fmt.Errorf("schema id %d: generation %d activated an EAV-to-bound promotion, and this process recorded no "+
+			"generation it loaded the schema at: %w; start it through the generation gate", s.SchemaID, s.WriterFloor, ErrStaleGeneration)
 	}
 	if loaded < s.WriterFloor {
 		return fmt.Errorf("schema id %d: this process loaded generation %d, but generation %d activated an EAV-to-bound promotion: %w; "+

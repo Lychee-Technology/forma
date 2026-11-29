@@ -18,21 +18,24 @@ import (
 // to, and waits until each write that began before it has ended
 // (promotionstate): no writer then changes a row of the schema until
 // apply-schema activates the promotion or --release lowers the fence. A
-// schema already fenced keeps the time it was fenced at.
+// schema already fenced keeps the time it was fenced at. It answers each
+// schema's freeze, which the pass records itself complete under
+// (markBackfilled).
 func fencePromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, engine forma.DatabaseEngine,
-	targets []eavpromote.Target, out io.Writer) error {
-	seen := make(map[int16]bool)
+	targets []eavpromote.Target, out io.Writer) (map[int16]int64, error) {
+	seqs := make(map[int16]int64)
 	for _, t := range targets {
-		if seen[t.SchemaID] {
+		if _, seen := seqs[t.SchemaID]; seen {
 			continue
 		}
-		seen[t.SchemaID] = true
-		if err := promotionstate.Freeze(ctx, pool, engine, opts.schemaTable, t.SchemaID); err != nil {
-			return fmt.Errorf("fence the writers of schema %s: %w", t.SchemaName, err)
+		seq, err := promotionstate.Freeze(ctx, pool, engine, opts.schemaTable, t.SchemaID)
+		if err != nil {
+			return nil, fmt.Errorf("fence the writers of schema %s: %w", t.SchemaName, err)
 		}
+		seqs[t.SchemaID] = seq
 		left, _, err := promotionstate.Remaining(ctx, pool, opts.schemaTable, t.SchemaID)
 		if err != nil {
-			return fmt.Errorf("read the write fence of schema %s: %w", t.SchemaName, err)
+			return nil, fmt.Errorf("read the write fence of schema %s: %w", t.SchemaName, err)
 		}
 		fmt.Fprintf(out, "Fenced the writers of schema %s (id %d): every write of it is refused until apply-schema activates the "+
 			"promotion or backfill-promotion --release lowers the fence\n", t.SchemaName, t.SchemaID)
@@ -40,8 +43,27 @@ func fencePromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOpt
 			fmt.Fprintf(out, "  waiting %s for writes that began before the fence to end\n", left.Round(time.Second))
 		}
 		if err := promotionstate.WaitDrained(ctx, pool, opts.schemaTable, t.SchemaID); err != nil {
-			return fmt.Errorf("fence the writers of schema %s: %w", t.SchemaName, err)
+			return nil, fmt.Errorf("fence the writers of schema %s: %w", t.SchemaName, err)
 		}
+	}
+	return seqs, nil
+}
+
+// markBackfilled records that a pass judged and wrote every row of t's
+// schema's pending promotions under freeze seq, which apply-schema requires
+// of the freeze it activates under (promotionstate.Armed). It fails when the
+// fence was lowered during the pass.
+func markBackfilled(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, t eavpromote.Target, seq int64) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin the record of the backfill pass of schema %s: %w", t.SchemaName, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := promotionstate.MarkBackfilled(ctx, tx, opts.schemaTable, t.SchemaID, seq); err != nil {
+		return fmt.Errorf("schema %s: %w; run backfill-promotion again", t.SchemaName, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit the record of the backfill pass of schema %s: %w", t.SchemaName, err)
 	}
 	return nil
 }
@@ -61,17 +83,13 @@ func releasePromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolO
 	defer func() { _ = tx.Rollback(ctx) }()
 	var released []registeredSchema
 	for _, s := range schemas {
-		state, err := promotionstate.Read(ctx, tx, opts.schemaTable, s.id)
+		lowered, err := promotionstate.Release(ctx, tx, opts.schemaTable, s.id)
 		if err != nil {
 			return err
 		}
-		if !state.Frozen() {
-			continue
+		if lowered {
+			released = append(released, s)
 		}
-		if err := promotionstate.Release(ctx, tx, opts.schemaTable, s.id); err != nil {
-			return err
-		}
-		released = append(released, s)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit the release: %w", err)
