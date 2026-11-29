@@ -138,10 +138,11 @@ func censusScalarShapes(ctx context.Context, opts scalarShapeCensusOptions, dbCo
 }
 
 // runScalarShapeCensus classifies the registry's attributes, then, in one
-// read-only repeatable-read transaction, verifies that every declaration it
-// classified is its schema's active generation and reads the EAV table, so
-// the check, every count and every example come from the same snapshot, and
-// prints the report. It answers a censusFindingsError when it reports any
+// read-only repeatable-read transaction, verifies that the schemas registered
+// are exactly the ones the registry loaded and that every declaration it
+// classified is its schema's active generation, and reads the EAV table, so
+// the checks, every count and every example come from the same snapshot,
+// and prints the report. It answers a censusFindingsError when it reports any
 // verified or unknown record.
 func runScalarShapeCensus(ctx context.Context, db censusDB, registry forma.SchemaRegistry, opts scalarShapeCensusOptions, out io.Writer) error {
 	index, err := classifyCensusAttributes(registry)
@@ -155,6 +156,9 @@ func runScalarShapeCensus(ctx context.Context, db censusDB, registry forma.Schem
 	// The transaction only reads; rolling it back ends it either way.
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	if err := verifyRegisteredSchemas(ctx, tx, registry, opts.schemaTable, index.schemas); err != nil {
+		return fmt.Errorf("census not performed: verify the schemas registered on %s against the registry loaded from %s: %w", opts.target, opts.schemaDir, err)
+	}
 	if err := verifyActiveDeclarations(ctx, tx, registry, opts.schemaTable, index.schemas); err != nil {
 		return fmt.Errorf("census not performed: verify schema directory %s against the active generations on %s: %w", opts.schemaDir, opts.target, err)
 	}

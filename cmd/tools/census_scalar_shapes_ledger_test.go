@@ -47,9 +47,25 @@ func expectCensusActive(mock pgxmock.PgxPoolIface, schemaID int16, number int64,
 		WillReturnRows(rows)
 }
 
-// expectCensusActiveDeclarations answers that both of censusRegistry's
-// declarations are their schema's active generation, in schema name order.
+// expectCensusRegistered answers the census' read of the schema registry
+// table with schemas, name and id pairs in id order.
+func expectCensusRegistered(mock pgxmock.PgxPoolIface, schemas ...censusRegisteredSchema) {
+	rows := pgxmock.NewRows([]string{"schema_name", "schema_id"})
+	for _, s := range schemas {
+		rows.AddRow(s.name, s.id)
+	}
+	mock.ExpectQuery(`SELECT schema_name, schema_id FROM "schema_registry" ORDER BY schema_id`).WillReturnRows(rows)
+}
+
+// censusRegistrySchemas is what the schema registry table lists for
+// censusRegistry.
+var censusRegistrySchemas = []censusRegisteredSchema{{name: "order", id: 100}, {name: "visit", id: 101}}
+
+// expectCensusActiveDeclarations answers that the schema registry table
+// lists exactly censusRegistry's schemas and that both of its declarations
+// are their schema's active generation, in schema name order.
 func expectCensusActiveDeclarations(mock pgxmock.PgxPoolIface) {
+	expectCensusRegistered(mock, censusRegistrySchemas...)
 	expectCensusActive(mock, 100, 1, censusOrderHash)
 	expectCensusActive(mock, 101, 1, censusVisitHash)
 }
@@ -62,6 +78,7 @@ func runCensusExpectingRefusal(t *testing.T, registry forma.SchemaRegistry, expe
 	}
 	defer mock.Close()
 	mock.ExpectBeginTx(censusTxOptions)
+	expectCensusRegistered(mock, censusRegistrySchemas...)
 	expect(mock)
 	mock.ExpectRollback()
 
@@ -141,5 +158,62 @@ func TestRunScalarShapeCensusNeedsLoadedHashes(t *testing.T) {
 	err := runCensusExpectingRefusal(t, plain, func(pgxmock.PgxPoolIface) {})
 	if !errors.Is(err, errCensusNoLoadedHashes) {
 		t.Errorf("want errCensusNoLoadedHashes, got %v", err)
+	}
+}
+
+// TestRunScalarShapeCensusRefusesASchemaSetThatChanged: the registry loads
+// before the census snapshot begins, so a schema registered in between can
+// already hold indexed records under a scalar (R3-F1). The census classifies
+// only the schemas the registry loaded and would count those records outside
+// it, exiting 0; it refuses instead, before it reads the EAV table, naming
+// the schema registered since, one unregistered since and one renumbered.
+func TestRunScalarShapeCensusRefusesASchemaSetThatChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		registered []censusRegisteredSchema
+		want       []string
+	}{{
+		name:       "registered since",
+		registered: append(append([]censusRegisteredSchema(nil), censusRegistrySchemas...), censusRegisteredSchema{name: "invoice", id: 102}),
+		want: []string{"the registered schemas changed after the registry loaded: schema invoice (id 102) is registered, " +
+			"but the registry loaded before the census snapshot does not hold it, so its records would be counted outside the census; run the census again"},
+	}, {
+		name:       "unregistered and renumbered since",
+		registered: []censusRegisteredSchema{{name: "order", id: 103}},
+		want: []string{
+			"schema order is registered as id 103, but the registry loaded it as id 100",
+			"schema visit (id 101), which the registry loaded, is no longer registered",
+		},
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock, err := pgxmock.NewPool()
+			if err != nil {
+				t.Fatalf("mock pool: %v", err)
+			}
+			defer mock.Close()
+			mock.ExpectBeginTx(censusTxOptions)
+			expectCensusRegistered(mock, tc.registered...)
+			mock.ExpectRollback()
+
+			var out strings.Builder
+			err = runScalarShapeCensus(context.Background(), mock, censusRegistry(t), censusOpts(), &out)
+			var findings *censusFindingsError
+			if err == nil || errors.As(err, &findings) {
+				t.Fatalf("want the census not performed, got %v\n%s", err, out.String())
+			}
+			want := append([]string{"census not performed: verify the schemas registered on localhost:5432/forma against the registry loaded from schemas: "}, tc.want...)
+			for _, w := range want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("refusal missing %q, got %v", w, err)
+				}
+			}
+			if out.Len() != 0 {
+				t.Errorf("a refused census must print no report, got %q", out.String())
+			}
+			// Neither the ledger nor the EAV table is read.
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet expectations: %v", err)
+			}
+		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/schemaledger"
 )
@@ -100,4 +101,76 @@ func undeclaredActiveAttributes(gen schemaledger.Generation, cache forma.SchemaA
 		}
 	}
 	return missing
+}
+
+// verifyRegisteredSchemas refuses unless the schema registry table, read in
+// the census' own snapshot, lists exactly the schemas the registry loaded,
+// under the same ids. The registry loads before the snapshot begins, so a
+// schema registered in between (init-db or apply-schema on a new file) can
+// already hold records the EAV read sees: they would be counted outside the
+// census, which only classifies the schemas the registry loaded, and the
+// run would read as complete when it is not (#922). A schema unregistered
+// or renumbered in between is refused for the same reason.
+func verifyRegisteredSchemas(ctx context.Context, q schemaledger.Querier, registry forma.SchemaRegistry, schemaTable string, schemas []string) error {
+	loaded := make(map[string]int16, len(schemas))
+	for _, name := range schemas {
+		schemaID, _, err := registry.GetSchemaAttributeCacheByName(name)
+		if err != nil {
+			return fmt.Errorf("load attributes of schema %s: %w", name, err)
+		}
+		loaded[name] = schemaID
+	}
+	registered, err := readRegisteredSchemas(ctx, q, schemaTable)
+	if err != nil {
+		return err
+	}
+
+	var problems []string
+	for _, s := range registered {
+		loadedID, ok := loaded[s.name]
+		switch {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("schema %s (id %d) is registered, but the registry loaded before the census snapshot does not hold it, so its records would be counted outside the census", s.name, s.id))
+		case loadedID != s.id:
+			problems = append(problems, fmt.Sprintf("schema %s is registered as id %d, but the registry loaded it as id %d", s.name, s.id, loadedID))
+		}
+	}
+	current := make(map[string]bool, len(registered))
+	for _, s := range registered {
+		current[s.name] = true
+	}
+	for _, name := range schemas {
+		if !current[name] {
+			problems = append(problems, fmt.Sprintf("schema %s (id %d), which the registry loaded, is no longer registered", name, loaded[name]))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("the registered schemas changed after the registry loaded: %s; run the census again",
+			strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// censusRegisteredSchema is one row of the schema registry table.
+type censusRegisteredSchema struct {
+	name string
+	id   int16
+}
+
+// readRegisteredSchemas reads every schema the registry table lists, by id.
+func readRegisteredSchemas(ctx context.Context, q schemaledger.Querier, schemaTable string) ([]censusRegisteredSchema, error) {
+	table := schemaledger.TablesFor(schemaTable).Registry
+	rows, err := q.Query(ctx, fmt.Sprintf("SELECT schema_name, schema_id FROM %s ORDER BY schema_id", table))
+	if err != nil {
+		return nil, fmt.Errorf("read the schemas registered in %s: %w", table, err)
+	}
+	registered, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (censusRegisteredSchema, error) {
+		var s censusRegisteredSchema
+		err := row.Scan(&s.name, &s.id)
+		return s, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the schemas registered in %s: %w", table, err)
+	}
+	return registered, nil
 }

@@ -1046,7 +1046,14 @@ for the active generation, and when one differs, or a schema has no
 baseline, it does not run: it exits 1 naming the schema, the active
 generation and every active attribute the directory does not declare, whose
 records it would otherwise have counted as outside the census. Point
-`-schema-dir` at the declarations `apply-schema` recorded last. A non-empty `array_indices` is not an anomaly by
+`-schema-dir` at the declarations `apply-schema` recorded last. The registry
+loads before that snapshot begins, so in the same snapshot the census also
+compares the schema registry table's schema names and ids with the schemas
+the registry loaded: a schema registered in between (by `init-db` or
+`apply-schema`) may already hold records the census would count as outside
+it, and one unregistered or renumbered in between is refused likewise. When
+the two sets differ the census exits 1 naming each schema; run it again. A
+non-empty `array_indices` is not an anomaly by
 itself: the writer stores one index per array of objects it crosses, so
 `items.parts.code` under `items[]` and `items[].parts[]` legitimately holds
 `'0,1'`. A record is a **verified anomaly** only when its attribute is a scalar
@@ -1106,8 +1113,9 @@ ancestry, or a union ancestor.
 
 Exit status: 0 when nothing is reported, 2 when any verified or unknown record
 is, 1 when the census did not run. An environment it cannot reach, a registry
-it cannot load, a schema directory that is not the active declaration or a
-table it cannot read exits 1 with
+it cannot load, a schema directory that is not the active declaration, a set
+of registered schemas that changed after the registry loaded or a table it
+cannot read exits 1 with
 `census not performed: ...` naming the target, so it is never reported as
 holding no anomalies. Repairing what the census finds is out of its scope.
 

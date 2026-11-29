@@ -146,6 +146,61 @@ func TestCensusScalarShapesRefusesAnOlderDirectory(t *testing.T) {
 	}
 }
 
+// TestCensusScalarShapesRefusesASchemaRegisteredAfterLoading: the registry
+// loads, then init-db registers a new schema and an update stores ["a"] under
+// its scalar, all before the census snapshot begins (R3-F1). The census
+// classifies only the schemas the registry loaded, so it would count that
+// record outside the census and exit 0; it refuses instead, naming the new
+// schema. A census that loads the registry again reports the record.
+func TestCensusScalarShapesRefusesASchemaRegisteredAfterLoading(t *testing.T) {
+	tg := newInitDBTarget(t)
+	writeSchemaConsistencyArtifacts(t, tg.opts.schemaDir, "order", censusOrderSchema, censusOrderAttributes)
+	if out, err := tg.run(t); err != nil {
+		t.Fatalf("init-db: %v\n%s", err, out)
+	}
+	ctx := context.Background()
+	registry, err := schemameta.NewFileSchemaRegistryContext(ctx, tg.pool, tg.opts.schemaTable, tg.opts.schemaDir)
+	if err != nil {
+		t.Fatalf("load registry: %v", err)
+	}
+
+	writeSchemaConsistencyArtifacts(t, tg.opts.schemaDir, "invoice",
+		`{"type":"object","properties":{"number":{"type":"string"}}}`, `{"number":{"attributeID":1,"valueType":"text"}}`)
+	if out, err := tg.run(t); err != nil {
+		t.Fatalf("init-db registering invoice: %v\n%s", err, out)
+	}
+	var invoiceID int16
+	if err := tg.pool.QueryRow(ctx, fmt.Sprintf("SELECT schema_id FROM %s WHERE schema_name = 'invoice'", quoteIdentifier(tg.opts.schemaTable))).Scan(&invoiceID); err != nil {
+		t.Fatalf("schema invoice: %v", err)
+	}
+	insert := fmt.Sprintf("INSERT INTO %s (schema_id, row_id, attr_id, array_indices, value_text) VALUES ($1, $2, 1, '0', 'secret-value')", quoteIdentifier(tg.opts.eavTable))
+	if _, err := tg.pool.Exec(ctx, insert, invoiceID, uuid.New()); err != nil {
+		t.Fatalf("insert stray record: %v", err)
+	}
+
+	opts := scalarShapeCensusOptions{schemaTable: tg.opts.schemaTable, eavTable: tg.opts.eavTable, schemaDir: tg.opts.schemaDir, target: "test"}
+	var out strings.Builder
+	err = runScalarShapeCensus(ctx, tg.pool, registry, opts, &out)
+	var findings *censusFindingsError
+	want := fmt.Sprintf("schema invoice (id %d) is registered, but the registry loaded before the census snapshot does not hold it", invoiceID)
+	if err == nil || errors.As(err, &findings) || !strings.Contains(err.Error(), "census not performed: verify the schemas registered on test") ||
+		!strings.Contains(err.Error(), want) {
+		t.Fatalf("want the census refused naming invoice, got %v\n%s", err, out.String())
+	}
+	if out.Len() != 0 {
+		t.Errorf("a refused census must print no report, got %q", out.String())
+	}
+
+	out.Reset()
+	err = censusScalarShapes(ctx, opts, forma.DatabaseConfig{}, &out)
+	if !errors.As(err, &findings) || findings.anomalies != 1 || findings.unknown != 0 {
+		t.Fatalf("want the record under invoice reported once the registry loads it, got %v\n%s", err, out.String())
+	}
+	if want := fmt.Sprintf("- schema=invoice schema_id=%d attribute=number attr_id=1 storage=eav allowed_depth=0 records=1 rows=1 depths=1:1", invoiceID); !strings.Contains(out.String(), want) {
+		t.Errorf("report missing %q\n%s", want, out.String())
+	}
+}
+
 // insertWritten stores doc's records as the writer derives them.
 func (tg *initDBTarget) insertWritten(t *testing.T, registry forma.SchemaRegistry, schemaID int16, rowID uuid.UUID, doc map[string]any) {
 	t.Helper()
