@@ -13,8 +13,13 @@
 // (Judge) and the main-column ownership rule (ownership.go) allow. The data
 // plane only reads it: a process refuses to start unless every attribute it
 // declares is in the active generation with the same type, items_type and
-// binding (Contained), and that generation records no main column for more
-// than one attribute.
+// binding (Contained). It also refuses to start when that generation or the
+// declaration holds as active an attribute that any recorded generation of
+// the schema shows sharing a main column with another, or one under the
+// folded parquet name of a different attribute that does (ownership.go).
+// Sharing is judged against the ledger's whole history, not the active
+// generation alone, and a sharer kept retired is allowed: a repaired
+// generation keeps several retired entries on one column.
 package schemaledger
 
 import (

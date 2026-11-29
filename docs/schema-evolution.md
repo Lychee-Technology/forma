@@ -423,10 +423,15 @@ schema, attribute, column and remaining count. It counts with the
   `cdc-flush` and `cdc-init` refuse to start when a schema has no active
   generation, or when an attribute they declare is missing from the active
   generation or differs from it in name, type, `items_type` or binding. They
-  also refuse a schema whose ledger shows an attribute sharing a main column
-  with another while the active generation or the declaration holds it as
-  active (#741). One
-  query reads every schema, and the refusal lists each failing one. Lacking
+  also refuse a schema whose ledger, in any recorded generation, shows an
+  attribute sharing a main column with another while the active generation
+  or the declaration holds it as active, or holds as active an attribute
+  under the folded parquet name of a different attribute that does (#741).
+  Sharers kept retired are allowed: a repaired generation records several
+  retired attributes on one column. The gate reads every schema in two
+  queries, one for each schema's active generation and one for the main-column
+  bindings every recorded generation holds, and the refusal lists each
+  failing schema. Lacking
   an attribute the active generation has is allowed: that is an older process.
   A differing retired flag is allowed too, so a process from before a removal
   still starts. So apply runs first, then the data plane rolls. The check runs
