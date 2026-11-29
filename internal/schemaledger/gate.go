@@ -111,7 +111,7 @@ func GateGenerations(ctx context.Context, q Querier, registry string, decls []De
 			refusals = append(refusals, label+": "+strings.Join(problems, "; ")+
 				"; deploy the declaration apply-schema recorded, or apply this one first")
 		}
-		if !Verified(gen, states[decl.SchemaID]) {
+		if !Verified(gen, held[decl.SchemaID], states[decl.SchemaID]) {
 			unverified = append(unverified, unverifiedProblem(label, gen, states[decl.SchemaID]))
 		}
 		if len(shared) == 0 && len(problems) == 0 {

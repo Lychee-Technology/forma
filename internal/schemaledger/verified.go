@@ -18,20 +18,49 @@ import (
 // the mark from one generation to the next.
 var ErrUnverified = errors.New("the active generation is not verified free of retained eav_data records")
 
-// Binds reports a generation that binds an active attribute to a main
-// column: the generations an eav_data record can be retained under.
-func Binds(gen Generation) bool {
-	for _, e := range gen.Entries {
-		if !e.Retired && e.Column != "" {
+// VerificationScope answers the entries of gen whose eav_data records a
+// verification judges against their column: every entry bound to a main
+// column, retired ones included (R2-F4). A later generation can declare a
+// retired entry again with the same binding, which apply-schema records
+// with no promotion and under the verification mark of the generation it
+// starts from. From then on every route reads that column alone, so a
+// record the retired entry kept behind it must be judged before the mark is
+// written, not only while the attribute is active. A retired entry the
+// ownership rule lets only stay retired (ownership.go) is left out: an
+// attribute that shares a main column, in gen or anywhere in held, or that
+// has the folded name of one that does. Its column may hold another
+// attribute's values, which its records must not be judged against, and no
+// generation declares it active again (#741). A system column holds no
+// attribute's values, so a retired alias of one is always in scope.
+func VerificationScope(gen Generation, held Holders) []Entry {
+	shared := held.including(gen).shared()
+	bySharer, names := sharers(shared), sharedNames(shared)
+	onlyRetired := func(e Entry) bool {
+		if len(bySharer[e.AttrID]) > 0 {
 			return true
 		}
+		holder, ok := names[parquetKey(e.Name)]
+		return ok && holder.AttrID != e.AttrID
 	}
-	return false
+	var scope []Entry
+	for _, e := range gen.Entries {
+		if e.Column == "" || (e.Retired && onlyRetired(e)) {
+			continue
+		}
+		scope = append(scope, e)
+	}
+	return scope
+}
+
+// Binds reports a generation an eav_data record can be retained under: one
+// whose VerificationScope is not empty.
+func Binds(gen Generation, held Holders) bool {
+	return len(VerificationScope(gen, held)) > 0
 }
 
 // Verified reports gen verified: it binds nothing, or state marks it.
-func Verified(gen Generation, state promotionstate.State) bool {
-	return !Binds(gen) || state.VerifiedGeneration == gen.Number
+func Verified(gen Generation, held Holders, state promotionstate.State) bool {
+	return !Binds(gen, held) || state.VerifiedGeneration == gen.Number
 }
 
 // unverifiedProblem phrases the gate's refusal of an unverified schema.

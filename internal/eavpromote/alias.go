@@ -13,18 +13,19 @@ import (
 	"github.com/lychee-technology/forma/internal/sqlutil"
 )
 
-// Aliased answers each active attribute gen records bound to a system
-// column, in attribute-id order. The writer never stores an eav_data record
+// Aliased answers each attribute of gen's verification scope bound to a
+// system column, retired ones included as Bound includes them (R2-F4), in
+// attribute-id order. The writer never stores an eav_data record
 // under such an attribute's id, so one there was kept from a generation
 // that recorded the attribute EAV-only. apply-schema refuses that promotion
 // now (schemaledger.Judge, #742), since a system column holds the row's own
 // stamps and no backfill can move a value into it; a ledger that recorded
 // it earlier still binds the attribute, and its records are values no
 // route serves.
-func Aliased(schemaName string, gen schemaledger.Generation) []Target {
+func Aliased(schemaName string, gen schemaledger.Generation, held schemaledger.Holders) []Target {
 	var targets []Target
-	for _, e := range gen.Entries {
-		if e.Retired || e.Column == "" || !model.IsSystemColumn(string(e.Column)) {
+	for _, e := range schemaledger.VerificationScope(gen, held) {
+		if !model.IsSystemColumn(string(e.Column)) {
 			continue
 		}
 		targets = append(targets, targetOf(schemaName, gen.SchemaID, e))

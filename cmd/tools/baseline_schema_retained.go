@@ -19,12 +19,14 @@ import (
 // a cleanup repairs it.
 func retainedForBaseline(ctx context.Context, q eavpromote.Querier, opts baselineOptions, decl schemaledger.Declaration, out io.Writer) (int64, error) {
 	gen := schemaledger.Generation{SchemaID: decl.SchemaID, Entries: decl.Entries}
-	if !schemaledger.Binds(gen) {
+	if !schemaledger.Binds(gen, nil) {
 		return 0, nil
 	}
 	tables := eavpromote.Tables{EntityMain: opts.tables.EntityMain, EAV: opts.tables.EAV}
 	var kept int64
-	for _, t := range eavpromote.Bound(decl.SchemaName, gen) {
+	// A baseline records the schema's first generation: no earlier binding
+	// is recorded, so gen's own entries are every holder there is.
+	for _, t := range eavpromote.Bound(decl.SchemaName, gen, nil) {
 		report, err := eavpromote.Retained(ctx, q, tables, t)
 		if err != nil {
 			return 0, fmt.Errorf("judge the retained eav_data records of %s: %w", t, err)
@@ -35,7 +37,7 @@ func retainedForBaseline(ctx context.Context, q eavpromote.Querier, opts baselin
 			kept += n
 		}
 	}
-	for _, t := range eavpromote.Aliased(decl.SchemaName, gen) {
+	for _, t := range eavpromote.Aliased(decl.SchemaName, gen, nil) {
 		report, err := eavpromote.AliasRecords(ctx, q, tables, t)
 		if err != nil {
 			return 0, err

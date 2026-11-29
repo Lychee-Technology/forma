@@ -11,6 +11,7 @@ import (
 	"github.com/lychee-technology/forma/internal/eavpromote"
 	"github.com/lychee-technology/forma/internal/promotionstate"
 	"github.com/lychee-technology/forma/internal/schemaledger"
+	"github.com/lychee-technology/forma/internal/schemaledger/ledgertest"
 )
 
 const republishRetiredProps = `{
@@ -55,7 +56,7 @@ func TestPromotionRepairRepublishesARowFlushedFromANullColumn(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("read the active generation: ok=%t err=%v", ok, err)
 	}
-	for _, target := range eavpromote.Bound(lc.schema.Name, active) {
+	for _, target := range eavpromote.Bound(lc.schema.Name, active, nil) {
 		report, err := eavpromote.Cleanup(ctx, lc.env.Pool, tables, target, eavpromote.Options{Adopt: true, Engine: forma.EnginePostgreSQL})
 		if err != nil || report.Kept() != 0 {
 			t.Fatalf("repair %s: %v, %s", target, err, report.Summary())
@@ -190,4 +191,75 @@ func TestPromotionRepublishWorkSurvivesAFlushBeforeTheApply(t *testing.T) {
 	res, err := lc.env.RunCompactionWith(ctx, lc.schema, CompactionOverrides{TargetBaseSizeBytes: 1})
 	requireCompaction(t, "promotion to base", res, err, compaction.PromotionApplied)
 	lc.check(ctx, t, "promoted and compacted into base")
+}
+
+// reactivateRetiredAttrs retires status while it is bound to text_02, as an
+// earlier release could record it after a promotion with no backfill.
+const reactivateRetiredAttrs = `{
+  "name": { "attributeID": 1, "valueType": "text", "column_binding": { "col_name": "text_01" } },
+  "value": { "attributeID": 2, "valueType": "numeric" },
+  "status": { "attributeID": 3, "valueType": "text", "column_binding": { "col_name": "text_02" }, "retired": true },
+  "rank": { "attributeID": 4, "valueType": "integer", "column_binding": { "col_name": "integer_01" } }
+}
+`
+
+// TestUpgradeRepairOfARetiredBoundAttributeSurvivesItsReactivation (R2-F4)
+// is the legacy history end to end. An earlier release promoted status
+// without a backfill, which left the row's record behind a NULL column, and
+// then retired it while bound. The deployment upgrades (no verification
+// mark). The repair judges the retired attribute too and adopts its record
+// into the column, so when status is declared again with the same binding,
+// every route answers the value: before the flush, after an unrelated
+// update (which deletes any record under a bound attribute's id), after the
+// flush and after compaction.
+func TestUpgradeRepairOfARetiredBoundAttributeSurvivesItsReactivation(t *testing.T) {
+	ctx := context.Background()
+	v1 := writeSimpleSchemaDir(t, backfillProps, backfillV1Attrs)
+	v2 := writeSimpleSchemaDir(t, backfillProps, backfillV2Attrs)
+	retired := writeSimpleSchemaDir(t, republishRetiredProps, reactivateRetiredAttrs)
+	lc := &promotionLifecycle{env: NewEnv(t, SharedCluster(t), WithSchemaDir(v1)), schema: DefaultSchemaFixtures()[0]}
+	lc.create(ctx, t, "written before the earlier release's promotion", "legacy", 1)
+	for _, dir := range []string{v2, retired} {
+		if err := lc.env.ForceEvolveSchema(ctx, dir); err != nil {
+			t.Fatalf("record %s as an earlier release did: %v", dir, err)
+		}
+	}
+	registry := lc.env.Tables.SchemaRegistry
+	if err := ledgertest.Unverify(ctx, lc.env.Pool, registry, lc.schema.ID); err != nil {
+		t.Fatalf("model the upgrade: %v", err)
+	}
+
+	active, ok, err := schemaledger.ReadActive(ctx, lc.env.Pool, registry, lc.schema.ID)
+	if err != nil || !ok {
+		t.Fatalf("read the active generation: ok=%t err=%v", ok, err)
+	}
+	held, err := schemaledger.ReadHolders(ctx, lc.env.Pool, registry, lc.schema.ID)
+	if err != nil {
+		t.Fatalf("read the recorded bindings: %v", err)
+	}
+	tables := eavpromote.Tables{EntityMain: lc.env.Tables.EntityMain, EAV: lc.env.Tables.EAVData, ChangeLog: lc.env.Tables.ChangeLog}
+	judged := false
+	for _, target := range eavpromote.Bound(lc.schema.Name, active, held) {
+		judged = judged || target.Meta.AttributeName == "status"
+		report, err := eavpromote.Cleanup(ctx, lc.env.Pool, tables, target, eavpromote.Options{Adopt: true, Engine: forma.EnginePostgreSQL})
+		if err != nil || report.Kept() != 0 {
+			t.Fatalf("repair %s: %v, %s", target, err, report.Summary())
+		}
+	}
+	if !judged {
+		t.Fatal("the repair did not judge the retired status")
+	}
+	lc.requireNoRecords(ctx, t)
+
+	if err := lc.env.EvolveSchema(ctx, v2); err != nil {
+		t.Fatalf("declare status again: %v", err)
+	}
+	lc.check(ctx, t, "declared again, unflushed")
+	lc.update(ctx, t, lc.rows[0], forma.EntityOperation{Updates: map[string]any{"name": "an unrelated update"}})
+	lc.check(ctx, t, "after an unrelated update")
+	mustFlush(ctx, t, lc.env)
+	lc.check(ctx, t, "declared again and flushed")
+	res, err := lc.env.RunCompactionWith(ctx, lc.schema, CompactionOverrides{TargetBaseSizeBytes: 1})
+	requireCompaction(t, "reactivation to base", res, err, compaction.PromotionApplied)
+	lc.check(ctx, t, "declared again and compacted into base")
 }

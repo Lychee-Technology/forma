@@ -208,6 +208,8 @@ func wantLedgerDDL() []string {
 		drain_ms            BIGINT   NOT NULL DEFAULT 0,
 		writer_floor        BIGINT   NOT NULL DEFAULT 0,
 		verified_generation BIGINT   NOT NULL DEFAULT 0,
+		freeze_seq          BIGINT   NOT NULL DEFAULT 0,
+		backfilled_seq      BIGINT   NOT NULL DEFAULT 0,
 		PRIMARY KEY (schema_id)
 	)`,
 	}

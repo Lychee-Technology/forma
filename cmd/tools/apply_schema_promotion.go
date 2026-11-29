@@ -73,6 +73,7 @@ func unbackfilledPromotions(ctx context.Context, q eavpromote.Querier, opts ledg
 // schema before its new generation is recorded.
 type promotionStateBefore struct {
 	active   schemaledger.Generation
+	held     schemaledger.Holders
 	state    promotionstate.State
 	promotes bool
 	// armed is the freeze the promotion's rows were judged under.
@@ -91,7 +92,11 @@ func readPromotionState(ctx context.Context, tx pgx.Tx, schemaTable string, plan
 	if err != nil {
 		return promotionStateBefore{}, fmt.Errorf("read the promotion state of schema %s: %w", plan.SchemaName, err)
 	}
-	before := promotionStateBefore{active: active, state: state, promotes: len(eavpromote.Pending(plan, active)) > 0, armed: armed[plan.SchemaID]}
+	held, err := schemaledger.ReadHolders(ctx, tx, schemaTable, plan.SchemaID)
+	if err != nil {
+		return promotionStateBefore{}, fmt.Errorf("read the recorded column bindings of schema %s: %w", plan.SchemaName, err)
+	}
+	before := promotionStateBefore{active: active, held: held, state: state, promotes: len(eavpromote.Pending(plan, active)) > 0, armed: armed[plan.SchemaID]}
 	if before.promotes && before.armed == 0 {
 		return before, fmt.Errorf("schema %s: an EAV-to-bound promotion was not judged under a write fence in this apply", plan.SchemaName)
 	}
@@ -105,8 +110,9 @@ func readPromotionState(ctx context.Context, tx pgx.Tx, schemaTable string, plan
 // its rows were judged under is still in force; otherwise the apply fails
 // and rolls back. A generation recorded
 // from a verified one is verified too: every promotion it activates was
-// verified in this transaction (unbackfilledPromotions), and it binds no
-// other attribute that could hold a retained record.
+// verified in this transaction (unbackfilledPromotions), and every other
+// entry it binds, one it declares again after a retirement included, was in
+// the verified generation's scope (schemaledger.VerificationScope).
 func recordPromotionState(ctx context.Context, tx pgx.Tx, schemaTable string, plan schemaledger.Plan,
 	before promotionStateBefore, generation int64) error {
 	if before.promotes {
@@ -114,7 +120,7 @@ func recordPromotionState(ctx context.Context, tx pgx.Tx, schemaTable string, pl
 			return err
 		}
 	}
-	if !schemaledger.Verified(before.active, before.state) {
+	if !schemaledger.Verified(before.active, before.held, before.state) {
 		return nil
 	}
 	return promotionstate.MarkVerified(ctx, tx, schemaTable, plan.SchemaID, generation)

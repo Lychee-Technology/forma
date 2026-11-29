@@ -90,6 +90,10 @@ func TestPendingAnswersEachEAVOnlyAttributeThePlanBinds(t *testing.T) {
 	var got []string
 	for _, target := range Pending(plan, active) {
 		got = append(got, target.String())
+		// Only the retired attribute's rows lack it in parquet (R2-F3).
+		if target.Republish != (target.Meta.AttributeName == "old") {
+			t.Fatalf("%s: Republish = %t", target, target.Republish)
+		}
 	}
 	want := []string{
 		"schema orders (id 100) attribute status (id 2) column text_02",
@@ -98,12 +102,23 @@ func TestPendingAnswersEachEAVOnlyAttributeThePlanBinds(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("Pending =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	var bound []string
-	for _, target := range Bound("orders", schemaledger.Generation{SchemaID: 100, Entries: plan.Entries}) {
-		bound = append(bound, target.Meta.AttributeName)
+	// A retired bound entry is judged too, since a later generation can
+	// declare it again (R2-F4), unless another attribute ever held its
+	// column.
+	gen := schemaledger.Generation{SchemaID: 100, Entries: plan.Entries}
+	bound := func(held schemaledger.Holders) string {
+		var names []string
+		for _, target := range Bound("orders", gen, held) {
+			names = append(names, target.Meta.AttributeName)
+		}
+		return strings.Join(names, ",")
 	}
-	if strings.Join(bound, ",") != "name,status,old,added" {
-		t.Fatalf("Bound = %v", bound)
+	if got := bound(nil); got != "name,status,old,gone,added" {
+		t.Fatalf("Bound = %s", got)
+	}
+	shared := schemaledger.Holders{forma.MainColumnText04: {{AttrID: 6, Name: "gone", Since: 1}, {AttrID: 9, Name: "later", Since: 2}}}
+	if got := bound(shared); got != "name,status,old,added" {
+		t.Fatalf("Bound with text_04 shared = %s, want gone left out", got)
 	}
 }
 

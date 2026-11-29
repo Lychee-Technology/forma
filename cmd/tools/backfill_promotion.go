@@ -305,8 +305,12 @@ func cleanupPromotions(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolO
 // included: no backfill can move one into the column (eavpromote.Aliased).
 func cleanupSchema(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptions, run eavpromote.Options,
 	name string, active schemaledger.Generation, out io.Writer) (int64, error) {
+	held, err := schemaledger.ReadHolders(ctx, pool, opts.schemaTable, active.SchemaID)
+	if err != nil {
+		return 0, fmt.Errorf("read the recorded column bindings of schema %s: %w", name, err)
+	}
 	var kept int64
-	for _, t := range eavpromote.Bound(name, active) {
+	for _, t := range eavpromote.Bound(name, active, held) {
 		report, err := eavpromote.Cleanup(ctx, pool, opts.promotionTables(), t, run)
 		if err != nil {
 			return 0, fmt.Errorf("clean up %s: %w", t, err)
@@ -321,7 +325,7 @@ func cleanupSchema(ctx context.Context, pool *pgxpool.Pool, opts ledgerToolOptio
 		printListed(out, report)
 		kept += report.Kept()
 	}
-	for _, t := range eavpromote.Aliased(name, active) {
+	for _, t := range eavpromote.Aliased(name, active, held) {
 		report, err := eavpromote.AliasRecords(ctx, pool, opts.promotionTables(), t)
 		if err != nil {
 			return 0, err

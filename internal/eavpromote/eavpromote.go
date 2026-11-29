@@ -196,15 +196,17 @@ func Pending(plan schemaledger.Plan, active schemaledger.Generation) []Target {
 	return targets
 }
 
-// Bound answers each active attribute gen records bound to a value column,
-// in attribute-id order: the targets of a cleanup.
-func Bound(schemaName string, gen schemaledger.Generation) []Target {
+// Bound answers each attribute of gen's verification scope bound to a value
+// column (schemaledger.VerificationScope, retired ones included), in
+// attribute-id order: the targets of a cleanup, and of the judgement that
+// marks a generation verified. held is every binding the schema's ledger
+// recorded; nil for a schema with no earlier generation.
+func Bound(schemaName string, gen schemaledger.Generation, held schemaledger.Holders) []Target {
 	var targets []Target
-	for _, e := range gen.Entries {
-		if e.Retired || !promotable(e) {
-			continue
+	for _, e := range schemaledger.VerificationScope(gen, held) {
+		if promotable(e) {
+			targets = append(targets, targetOf(schemaName, gen.SchemaID, e))
 		}
-		targets = append(targets, targetOf(schemaName, gen.SchemaID, e))
 	}
 	return targets
 }
