@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -60,8 +61,10 @@ type RetainedPage struct {
 	// Filled counts column values written from a record, Cleared column
 	// values set NULL for want of one (a promotion only), Mirrored records
 	// their column already held, Deleted records removed (a repair only).
-	Filled, Cleared, Mirrored, Deleted int
-	Refused                            []RetainedRefusal
+	// Requeued counts the rows a promotion queued for the next flush because
+	// a target it holds a record of was once retired (RetainedTarget.Republish).
+	Filled, Cleared, Mirrored, Deleted, Requeued int
+	Refused                                      []RetainedRefusal
 	// Pending lists, in a census of a repair, each record a run would move
 	// into its NULL column: validate-schema-consistency reports them by row.
 	Pending []RetainedRefusal
@@ -211,18 +214,39 @@ ORDER BY m.ltbase_row_id`
 // version and its change_log entry stay as they are, and its records stay in
 // eav_data. Each row the page writes is read back in the same transaction
 // and must then judge as mirrored, or the page fails and writes nothing.
+//
+// The exception is a row holding a value record of a target the ledger once
+// recorded retired (RetainedTarget.Republish): a flush while it was retired
+// published the row without the attribute, and no later write need have
+// published it again. Its version advances and it is queued in change_log,
+// so the dirty set hides that copy from the federated read until the next
+// flush publishes the row with the value. A flush before the activation runs
+// on the EAV-only declaration, or is stopped (#733, the CDC generation
+// fence), and exports the attribute from eav_data; one after it exports the
+// column, which holds the same value.
 func (r *DBPersistentRecordRepository) BackfillPromotionPage(ctx context.Context, tables model.StorageTables, req RetainedPageRequest) (RetainedPage, error) {
+	if republishes(req.Targets) && tables.ChangeLog == "" {
+		return RetainedPage{}, fmt.Errorf("backfill a promotion page of schema id %d: change log table name is required: "+
+			"a target was once retired, and the rows holding it are queued for the next flush", req.SchemaID)
+	}
 	var page RetainedPage
 	rows, last, err := r.retainedPage(ctx, tables, req, everyRow, func(tx pgx.Tx, records []*model.PersistentRecord) error {
 		page = RetainedPage{}
 		var written []uuid.UUID
+		now := r.nowMillis()
 		for _, record := range records {
 			change := page.judgePromotionRow(record, req.Targets)
 			if change.empty() {
 				continue
 			}
-			if err := change.write(ctx, tx, tables.EntityMain, record); err != nil {
+			version, err := change.write(ctx, tx, tables.EntityMain, record, now)
+			if err != nil {
 				return err
+			}
+			if change.republish {
+				if err := r.upsertChangeLog(ctx, tx, tables.ChangeLog, record.SchemaID, record.RowID, version, record.DeletedAt); err != nil {
+					return fmt.Errorf("queue row %s for the next flush: %w", record.RowID, err)
+				}
 			}
 			written = append(written, record.RowID)
 		}
@@ -233,6 +257,15 @@ func (r *DBPersistentRecordRepository) BackfillPromotionPage(ctx context.Context
 	}
 	page.Rows, page.Last = rows, last
 	return page, nil
+}
+
+func republishes(targets []RetainedTarget) bool {
+	for _, target := range targets {
+		if target.Republish {
+			return true
+		}
+	}
+	return false
 }
 
 // PromotionCensusPage answers what BackfillPromotionPage would do to one
@@ -259,6 +292,12 @@ func (p *RetainedPage) judgePromotionRow(record *model.PersistentRecord, targets
 		j := judgePromotion(record, target)
 		p.count(record.RowID, target, j)
 		change.note(target, j)
+		if target.Republish && len(retainedOf(record, target)) > 0 {
+			change.republish = true
+		}
+	}
+	if change.republish {
+		p.Requeued++
 	}
 	return change
 }
@@ -271,7 +310,7 @@ func (p *RetainedPage) count(rowID uuid.UUID, target RetainedTarget, j retainedJ
 		p.Filled++
 	case retainedClear:
 		p.Cleared++
-	case retainedRefused:
+	case retainedRefused, retainedConflict:
 		p.Refused = append(p.Refused, RetainedRefusal{RowID: rowID, Target: target.Name, Reason: j.reason})
 	}
 }
@@ -300,10 +339,12 @@ func verifyMirrored(ctx context.Context, tx pgx.Tx, tables model.StorageTables, 
 	return nil
 }
 
-// columnChange is the main-column assignments a page makes to one row.
+// columnChange is the main-column assignments a page makes to one row, and
+// whether it queues the row for the next flush.
 type columnChange struct {
-	columns []string
-	values  []any
+	columns   []string
+	values    []any
+	republish bool
 }
 
 func (c *columnChange) note(target RetainedTarget, j retainedJudgement) {
@@ -317,29 +358,37 @@ func (c *columnChange) note(target RetainedTarget, j retainedJudgement) {
 	}
 }
 
-func (c *columnChange) empty() bool { return len(c.columns) == 0 }
+func (c *columnChange) empty() bool { return len(c.columns) == 0 && !c.republish }
 
-// write assigns the columns and nothing else: the row's version stays.
-func (c *columnChange) write(ctx context.Context, tx pgx.Tx, entityMain string, record *model.PersistentRecord) error {
-	assignments := make([]string, len(c.columns))
+// write assigns the columns and answers the row's version. The version
+// stays, unless the row is republished: it then advances past the row's
+// previous one to now at least, as an update's does.
+func (c *columnChange) write(ctx context.Context, tx pgx.Tx, entityMain string, record *model.PersistentRecord, now int64) (int64, error) {
+	assignments := make([]string, 0, len(c.columns)+1)
 	for i, column := range c.columns {
 		if !model.IsMainTableColumn(column) || model.IsSystemColumn(column) {
-			return fmt.Errorf("row %s: %q is not a writable entity_main column", record.RowID, column)
+			return 0, fmt.Errorf("row %s: %q is not a writable entity_main column", record.RowID, column)
 		}
 		if slices.Index(c.columns, column) != i {
-			return fmt.Errorf("row %s: two targets name main column %s", record.RowID, column)
+			return 0, fmt.Errorf("row %s: two targets name main column %s", record.RowID, column)
 		}
-		assignments[i] = fmt.Sprintf("%s = $%d", column, i+1)
+		assignments = append(assignments, fmt.Sprintf("%s = $%d", column, i+1))
 	}
-	n := len(c.columns)
-	statement := fmt.Sprintf("UPDATE %s SET %s WHERE ltbase_schema_id = $%d AND ltbase_row_id = $%d",
+	args := slices.Clone(c.values)
+	if c.republish {
+		args = append(args, now)
+		assignments = append(assignments, fmt.Sprintf("ltbase_updated_at = GREATEST($%d, ltbase_updated_at + 1)", len(args)))
+	}
+	n := len(args)
+	statement := fmt.Sprintf("UPDATE %s SET %s WHERE ltbase_schema_id = $%d AND ltbase_row_id = $%d RETURNING ltbase_updated_at",
 		sanitizeIdentifier(entityMain), strings.Join(assignments, ", "), n+1, n+2)
-	tag, err := tx.Exec(ctx, statement, append(slices.Clone(c.values), record.SchemaID, record.RowID)...)
+	var version int64
+	err := tx.QueryRow(ctx, statement, append(args, record.SchemaID, record.RowID)...).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("write main columns of row %s: the row is gone", record.RowID)
+	}
 	if err != nil {
-		return fmt.Errorf("write main columns %s of row %s: %w", strings.Join(c.columns, ", "), record.RowID, err)
+		return 0, fmt.Errorf("write main columns %s of row %s: %w", strings.Join(c.columns, ", "), record.RowID, err)
 	}
-	if tag.RowsAffected() != 1 {
-		return fmt.Errorf("write main columns of row %s: %d rows matched", record.RowID, tag.RowsAffected())
-	}
-	return nil
+	return version, nil
 }

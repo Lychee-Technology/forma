@@ -30,12 +30,28 @@ func inTx(t *testing.T, pool *pgxpool.Pool, body func(tx pgx.Tx) error) error {
 	return nil
 }
 
+// freezeCommitted raises a freeze as apply-promotion does: BeginFreeze in
+// one committed transaction, then StartDrain in a second one.
 func freezeCommitted(t *testing.T, pool *pgxpool.Pool, registry string, generation int64) (Freeze, error) {
 	t.Helper()
-	var freeze Freeze
+	return freezeCommittedOn(t, pool, registry, generation, true)
+}
+
+func freezeCommittedOn(t *testing.T, pool *pgxpool.Pool, registry string, generation int64, locks bool) (Freeze, error) {
+	t.Helper()
+	var pending PendingFreeze
 	err := inTx(t, pool, func(tx pgx.Tx) error {
 		var err error
-		freeze, err = BeginFreeze(context.Background(), tx, registry, 9, generation, true)
+		pending, err = BeginFreeze(context.Background(), tx, registry, 9, generation, locks)
+		return err
+	})
+	if err != nil {
+		return Freeze{}, err
+	}
+	var freeze Freeze
+	err = inTx(t, pool, func(tx pgx.Tx) error {
+		var err error
+		freeze, err = pending.StartDrain(context.Background(), tx, registry)
 		return err
 	})
 	return freeze, err
@@ -74,7 +90,7 @@ func TestFenceTransitions(t *testing.T) {
 		t.Fatalf("a freeze under a generation that is not active = %v, want ErrGenerationConflict", err)
 	}
 	first, err := freezeCommitted(t, pool, registry, 1)
-	if err != nil || first.Seq != 1 || first.FrozenAt == 0 {
+	if err != nil || first.Seq != 2 || first.FrozenAt == 0 {
 		t.Fatalf("BeginFreeze = %+v, %v", first, err)
 	}
 	// Frozen: no writer writes, whatever it loaded, and no apply records.
@@ -91,12 +107,12 @@ func TestFenceTransitions(t *testing.T) {
 		t.Fatalf("Hold under the freeze in force: %v", err)
 	}
 
-	// A second run takes the freeze over: its own number, the first run's
-	// time, and the first run holds nothing any more.
+	// A second run takes the freeze over: its own number, a drain of its
+	// own, and the first run holds nothing any more.
 	time.Sleep(5 * time.Millisecond)
 	second, err := freezeCommitted(t, pool, registry, 1)
-	if err != nil || second.Seq != 2 || second.FrozenAt != first.FrozenAt {
-		t.Fatalf("a take-over = %+v, %v, want freeze 2 frozen since %d", second, err, first.FrozenAt)
+	if err != nil || second.Seq != 4 || second.FrozenAt <= first.FrozenAt {
+		t.Fatalf("a take-over = %+v, %v, want freeze 4 draining from after %d", second, err, first.FrozenAt)
 	}
 	if err := inTx(t, pool, func(tx pgx.Tx) error { return first.Hold(ctx, tx, registry, 0) }); !errors.Is(err, ErrFreezeLost) {
 		t.Fatalf("Hold under a freeze that was taken over = %v, want ErrFreezeLost", err)
@@ -117,7 +133,7 @@ func TestFenceTransitions(t *testing.T) {
 		t.Fatalf("the activation: %v", err)
 	}
 	state := fenceOf(t, pool, registry)
-	if state.Generation != 2 || state.Floor != 2 || state.Frozen() || state.FreezeSeq != 2 {
+	if state.Generation != 2 || state.Floor != 2 || state.Frozen() || state.FreezeSeq != 4 {
 		t.Fatalf("after the activation the fence reads %+v", state)
 	}
 	if err := state.Admit(9, 1, true); !errors.Is(err, ErrWriterSuperseded) {
@@ -185,13 +201,9 @@ func TestAReleasedFreezeCannotActivateEvenWhenFrozenAgain(t *testing.T) {
 func TestAFreezeIsInForceOnlyOnceItHasDrained(t *testing.T) {
 	pool, registry := fencedLedger(t)
 	ctx := context.Background()
-	var freeze Freeze
-	err := inTx(t, pool, func(tx pgx.Tx) (err error) {
-		freeze, err = BeginFreeze(ctx, tx, registry, 9, 1, false)
-		return err
-	})
+	freeze, err := freezeCommittedOn(t, pool, registry, 1, false)
 	if err != nil {
-		t.Fatalf("BeginFreeze: %v", err)
+		t.Fatalf("freeze: %v", err)
 	}
 	const drain = int64(600)
 	if remaining, err := freeze.DrainRemaining(ctx, pool, drain); err != nil || remaining <= 0 || remaining > drain {

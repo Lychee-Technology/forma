@@ -28,6 +28,11 @@ import (
 type RetainedTarget struct {
 	Name string
 	Meta forma.AttributeMetadata
+	// Republish says the ledger records the attribute retired in an earlier
+	// generation (schemaledger.EverRetired): a flush while it was retired
+	// published its rows without it, so the backfill queues every row that
+	// holds a value record of it for the next flush (a promotion only).
+	Republish bool
 }
 
 // RetainedRefusal is one record a page left as it found it.
@@ -55,12 +60,18 @@ const (
 	retainedClear
 	// retainedRefused: leave the row alone and report it.
 	retainedRefused
+	// retainedConflict: the column holds a value the record differs from, or
+	// the record has no image to compare with it (a repair only). The row is
+	// left and reported unless the operator resolved the conflict explicitly
+	// (RetainedRepairRequest.KeepColumn, KeepRecord).
+	retainedConflict
 )
 
 // retainedJudgement is a verdict with what carrying it out needs.
 type retainedJudgement struct {
 	verdict retainedVerdict
-	// image is what retainedFill writes.
+	// image is what retainedFill writes, and the record's image of a
+	// retainedConflict (nil when it has none).
 	image any
 	// reason explains retainedRefused.
 	reason string
@@ -123,10 +134,12 @@ func judgePromotion(record *model.PersistentRecord, target RetainedTarget) retai
 }
 
 // judgeRepair judges target on a row whose binding is active. The column
-// wins: a record is moved only into a NULL column, and one whose value
-// differs from the column's is refused, since every route already answers
-// the column and nothing says the record is the newer of the two. A record
-// under a system-column alias has no column to move into.
+// wins by default: a record is moved only into a NULL column, and one whose
+// value differs from the column's is a conflict, since every route already
+// answers the column and nothing says the record is the newer of the two.
+// The read refuses such a row (transform/retained.go), so the record stays
+// until the operator resolves the conflict. A record under a system-column
+// alias has no column to move into.
 func judgeRepair(record *model.PersistentRecord, target RetainedTarget) retainedJudgement {
 	held := retainedOf(record, target)
 	if len(held) == 0 {
@@ -141,8 +154,8 @@ func judgeRepair(record *model.PersistentRecord, target RetainedTarget) retained
 	column, holds := transform.ColumnValue(record, binding)
 	switch {
 	case reason != "" && holds:
-		return refuseRetained("main column %s holds %v and the record has no image to compare (%s); an update of the row through the API "+
-			"keeps the column's value and deletes the record", binding.ColumnName, column, reason)
+		return retainedJudgement{verdict: retainedConflict, reason: fmt.Sprintf("main column %s holds %v and the record has no image "+
+			"to compare (%s); --keep-column deletes the record", binding.ColumnName, column, reason)}
 	case reason != "":
 		return refuseRetained("%s", reason)
 	case !holds:
@@ -150,9 +163,9 @@ func judgeRepair(record *model.PersistentRecord, target RetainedTarget) retained
 	case column == image:
 		return retainedJudgement{verdict: retainedMirrored}
 	}
-	return refuseRetained("main column %s holds %v and the record holds %v; every route reads the column. An update of the row through "+
-		"the API keeps the column's value and deletes the record; write the record's value through the API to keep it instead",
-		binding.ColumnName, column, image)
+	return retainedJudgement{verdict: retainedConflict, image: image, reason: fmt.Sprintf("main column %s holds %v and the record holds %v; "+
+		"every route refuses the row until --keep-column deletes the record or --keep-record moves its value into the column",
+		binding.ColumnName, column, image)}
 }
 
 // setColumn sets binding's column to image on record, in the map of the

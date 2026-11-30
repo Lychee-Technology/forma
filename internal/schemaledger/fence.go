@@ -16,6 +16,7 @@ import (
 // generation, so each step is one conditional write of that row:
 //
 //	BeginFreeze   active = N                      sets frozen_at, next freeze_seq
+//	StartDrain    active = N, frozen, seq = P     frozen_at = now, next freeze_seq
 //	Freeze.Hold   active = N, frozen, seq = S     writes nothing new
 //	Write (apply) active = N, not frozen          active = N+1
 //	Write (promotion) active = N, frozen, seq = S active = N+1, floor = N+1, not frozen
@@ -32,8 +33,18 @@ import (
 // the writer holds a shared advisory lock from before its read until it ends
 // and BeginFreeze takes the lock exclusively, so a freeze commits only after
 // every write that read the row unfrozen has ended. Aurora DSQL has no locks
-// and a read conflicts with nothing, but it ends every transaction after five
-// minutes, so a freeze there is in force only once it is DSQLDrain old.
+// and a read conflicts with nothing, but it ends every transaction five
+// minutes after it began, so a freeze there is in force only once its drain
+// is DSQLDrainMillis old.
+//
+// The drain is measured from a time no earlier than the freeze's commit.
+// NOW() is a transaction's start, so BeginFreeze's own statement time says
+// nothing about when its commit became visible: a writer that began just
+// before that commit read the row unfrozen, and lives up to five minutes
+// from then. StartDrain therefore stamps frozen_at in a second transaction
+// the caller begins only after BeginFreeze's committed, and takes the next
+// freeze number with it, so Hold and the activation match only a freeze
+// whose drain was stamped that way: a PendingFreeze has no Hold.
 
 // Fence errors. A writer matches the first two; the control plane the rest.
 var (
@@ -87,8 +98,10 @@ func wrapFenceError(err error, registry string, what string) error {
 type FenceState struct {
 	// Generation is the active generation, 0 when the schema has none.
 	Generation int64
-	// FrozenAt is when the freeze in force began, in epoch milliseconds on
-	// the database clock, and 0 when the schema is not frozen.
+	// FrozenAt is non-zero while a freeze is in force: the epoch
+	// milliseconds on the database clock its drain started at (StartDrain),
+	// or BeginFreeze's statement time until then. It is 0 when the schema is
+	// not frozen.
 	FrozenAt int64
 	// FreezeSeq counts the schema's freezes.
 	FreezeSeq int64
@@ -157,17 +170,27 @@ func AdmitWriter(ctx context.Context, tx Execer, registry string, schemaID int16
 	return state.Admit(schemaID, loaded, known)
 }
 
-// Freeze is one run's freeze of a schema: the state every later step of the
-// run names.
+// Freeze is one run's freeze of a schema whose drain has started: the state
+// every later step of the run names. Only StartDrain answers one.
 type Freeze struct {
 	SchemaID int16
 	// Generation is the active generation the freeze was raised under.
 	Generation int64
 	// Seq is the freeze's number, which only this run holds.
 	Seq int64
-	// FrozenAt is when writers were first refused: a run that takes over a
-	// freeze an interrupted run left keeps that run's time.
+	// FrozenAt is when the freeze's drain started: the start of a
+	// transaction that began after the freeze had committed, so no writer
+	// that read the schema unfrozen began after it.
 	FrozenAt int64
+}
+
+// PendingFreeze is a freeze BeginFreeze raised. Once its transaction commits
+// no writer is admitted, but writers admitted before that commit may still
+// be in flight, so nothing may act under it before StartDrain.
+type PendingFreeze struct {
+	SchemaID   int16
+	Generation int64
+	Seq        int64
 }
 
 // BeginFreeze freezes schemaID while generation is its active generation,
@@ -175,33 +198,66 @@ type Freeze struct {
 // under its own number: no step of an earlier run matches the row again. It
 // answers ErrGenerationConflict when another generation is active. locks
 // says the engine has advisory locks; the statement then waits for every
-// write in flight. The caller commits tx, and the freeze is in force once it
-// is Drained.
-func BeginFreeze(ctx context.Context, tx Execer, registry string, schemaID int16, generation int64, locks bool) (Freeze, error) {
+// write in flight. The caller commits tx, then starts the drain with
+// StartDrain on a transaction it begins after that commit.
+func BeginFreeze(ctx context.Context, tx Execer, registry string, schemaID int16, generation int64, locks bool) (PendingFreeze, error) {
 	if locks {
 		if _, err := tx.Exec(ctx, freezeLockSQL, int32(writerLockClass), int32(schemaID)); err != nil {
-			return Freeze{}, fmt.Errorf("wait for the writes in flight on schema id %d: %w", schemaID, err)
+			return PendingFreeze{}, fmt.Errorf("wait for the writes in flight on schema id %d: %w", schemaID, err)
 		}
 	}
 	t := TablesFor(registry)
 	update := fmt.Sprintf(`UPDATE %[1]s SET %[2]s = COALESCE(%[2]s, 0) + 1, %[3]s = COALESCE(%[3]s, %[4]s)
-		WHERE schema_id = $1 AND %[5]s = $2 RETURNING %[2]s, %[3]s`,
+		WHERE schema_id = $1 AND %[5]s = $2 RETURNING %[2]s`,
 		t.Registry, FreezeSeqColumn, FrozenAtColumn, nowMillisSQL, PointerColumn)
 	rows, err := tx.Query(ctx, update, schemaID, generation)
 	if err != nil {
-		return Freeze{}, wrapFenceError(err, registry, "freeze the schema")
+		return PendingFreeze{}, wrapFenceError(err, registry, "freeze the schema")
+	}
+	seq, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[int64])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PendingFreeze{}, fmt.Errorf("schema id %d: generation %d is no longer active, so nothing was frozen: %w", schemaID, generation, ErrGenerationConflict)
+	}
+	if err != nil {
+		return PendingFreeze{}, wrapFenceError(err, registry, "freeze the schema")
+	}
+	return PendingFreeze{SchemaID: schemaID, Generation: generation, Seq: seq}, nil
+}
+
+// StartDrain starts the drain of a freeze BeginFreeze committed: it stamps
+// frozen_at with tx's start and takes the next freeze number, on condition
+// that the freeze is still p's. tx must begin after BeginFreeze's
+// transaction committed, so the stamp is no earlier than the moment the
+// freeze became visible to writers, and a writer admitted before it began
+// earlier still. It answers ErrFreezeLost when the freeze is no longer p's.
+// A take-over waits a full drain again: the freeze it took over may never
+// have been stamped.
+func (p PendingFreeze) StartDrain(ctx context.Context, tx Execer, registry string) (Freeze, error) {
+	t := TablesFor(registry)
+	update := fmt.Sprintf(`UPDATE %[1]s SET %[2]s = %[2]s + 1, %[3]s = %[4]s
+		WHERE schema_id = $1 AND %[5]s = $2 AND %[2]s = $3 AND %[3]s IS NOT NULL RETURNING %[2]s, %[3]s`,
+		t.Registry, FreezeSeqColumn, FrozenAtColumn, nowMillisSQL, PointerColumn)
+	rows, err := tx.Query(ctx, update, p.SchemaID, p.Generation, p.Seq)
+	if err != nil {
+		return Freeze{}, wrapFenceError(err, registry, "start the promotion freeze's drain")
 	}
 	freeze, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (Freeze, error) {
-		f := Freeze{SchemaID: schemaID, Generation: generation}
+		f := Freeze{SchemaID: p.SchemaID, Generation: p.Generation}
 		return f, row.Scan(&f.Seq, &f.FrozenAt)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Freeze{}, fmt.Errorf("schema id %d: generation %d is no longer active, so nothing was frozen: %w", schemaID, generation, ErrGenerationConflict)
+		return Freeze{}, fmt.Errorf("schema id %d: freeze %d of generation %d: %w", p.SchemaID, p.Seq, p.Generation, ErrFreezeLost)
 	}
 	if err != nil {
-		return Freeze{}, wrapFenceError(err, registry, "freeze the schema")
+		return Freeze{}, wrapFenceError(err, registry, "start the promotion freeze's drain")
 	}
 	return freeze, nil
+}
+
+// Release lowers a freeze whose drain never started, as Freeze.Release
+// does.
+func (p PendingFreeze) Release(ctx context.Context, tx Execer, registry string) (bool, error) {
+	return release(ctx, tx, registry, p.SchemaID, &p.Seq)
 }
 
 // Hold makes tx commit only while the freeze is in force and at least

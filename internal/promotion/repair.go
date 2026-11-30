@@ -20,6 +20,10 @@ type RepairOptions struct {
 	DeleteMirrored bool
 	// DiscardAliased deletes each record under a system-column alias.
 	DiscardAliased bool
+	// KeepColumn and KeepRecord resolve each record that conflicts with its
+	// column, for the column (the record is deleted) or for the record (its
+	// value is moved into the column). At most one is set.
+	KeepColumn, KeepRecord bool
 	// DryRun judges every record and writes nothing.
 	DryRun bool
 	// Registered is the schema registry the data plane runs, gated: the
@@ -52,6 +56,9 @@ func Repair(ctx context.Context, pool *pgxpool.Pool, opts RepairOptions, schemaN
 	if err := opts.Resolve(); err != nil {
 		return Totals{}, err
 	}
+	if opts.KeepColumn && opts.KeepRecord {
+		return Totals{}, fmt.Errorf("keep the column or keep the record of a conflict, not both")
+	}
 	active, ok, err := schemaledger.ReadActive(ctx, pool, opts.Registry, schemaID)
 	if err != nil {
 		return Totals{}, fmt.Errorf("read the active generation of schema %s: %w", schemaName, err)
@@ -82,6 +89,7 @@ func (o RepairOptions) repairPage(pool *pgxpool.Pool, schemaID int16, generation
 		return internal.RetainedRepairRequest{
 			RetainedPageRequest: internal.RetainedPageRequest{SchemaID: schemaID, After: after, Limit: o.PageSize, Targets: targets, Hold: hold},
 			DeleteMirrored:      o.DeleteMirrored, DiscardAliased: o.DiscardAliased,
+			KeepColumn: o.KeepColumn, KeepRecord: o.KeepRecord,
 		}
 	}
 	if o.DryRun {

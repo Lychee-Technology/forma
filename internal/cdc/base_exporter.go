@@ -8,7 +8,6 @@ import (
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/cdcv2"
 	"github.com/lychee-technology/forma/internal/manifestv2"
-	"github.com/lychee-technology/forma/internal/schemaledger"
 	"go.uber.org/zap"
 )
 
@@ -20,7 +19,7 @@ type baseExporter struct {
 	duck      *DuckExporter
 	store     manifestv2.Store
 	cfg       CDCConfig
-	registry  forma.SchemaRegistry
+	fence     generationFence
 	attrCache forma.SchemaAttributeCache
 	logger    *zap.Logger
 }
@@ -49,7 +48,7 @@ func (x *baseExporter) ExportBase(ctx context.Context, snap *sql.Tx, req cdcv2.B
 		return manifestv2.File{}, fmt.Errorf("export base object %s: %w", req.Key, err)
 	}
 	// The export used this run's declared types (#733).
-	if err := schemaledger.RequireUnchanged(ctx, x.registry, req.SchemaID); err != nil {
+	if err := x.fence.require(ctx, req.SchemaID); err != nil {
 		return manifestv2.File{}, fmt.Errorf("stage base object %s: %w", req.Key, err)
 	}
 	obj, err := x.duck.describeExport(ctx, scratch.path)

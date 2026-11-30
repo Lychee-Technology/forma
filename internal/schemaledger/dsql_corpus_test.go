@@ -13,7 +13,8 @@ import (
 // (#742, fence.go) for the DSQL lint gate (#740), as the aurora-dsql engine
 // sends them: no advisory lock, and each control-plane step one conditional
 // write of the schema's registry row. They are in the order one promotion
-// sends them, then the steps of an abort, a repair page and an ordinary
+// sends them (the ledger read of which promoted attributes were once
+// retired among them), then the steps of an abort, a repair page and an ordinary
 // apply, which names the freeze too.
 func TestDSQLCorpusPromotionFence(t *testing.T) {
 	ctx := context.Background()
@@ -30,14 +31,16 @@ func TestDSQLCorpusPromotionFence(t *testing.T) {
 	updated := pgxmock.NewResult("UPDATE", 1)
 
 	mock.ExpectQuery("").WithArgs(schemaID).WillReturnRows(fenceRow())
-	mock.ExpectQuery("").WithArgs(schemaID, generation).WillReturnRows(pgxmock.NewRows([]string{"freeze_seq", "frozen_at"}).AddRow(int64(1), int64(1000)))
+	mock.ExpectQuery("").WithArgs(schemaID, []int16{1}).WillReturnRows(pgxmock.NewRows([]string{"attr_id"}).AddRow(int16(1)))
+	mock.ExpectQuery("").WithArgs(schemaID, generation).WillReturnRows(pgxmock.NewRows([]string{"freeze_seq"}).AddRow(int64(1)))
+	mock.ExpectQuery("").WithArgs(schemaID, generation, int64(1)).WillReturnRows(pgxmock.NewRows([]string{"freeze_seq", "frozen_at"}).AddRow(int64(2), int64(1000)))
 	mock.ExpectQuery("").WillReturnRows(pgxmock.NewRows([]string{"now"}).AddRow(int64(1000 + DSQLDrainMillis)))
-	mock.ExpectExec("").WithArgs(schemaID, generation, int64(1), int64(DSQLDrainMillis)).WillReturnResult(updated)
-	mock.ExpectExec("").WithArgs(schemaID, generation+1, generation, int64(1), int64(DSQLDrainMillis)).WillReturnResult(updated)
+	mock.ExpectExec("").WithArgs(schemaID, generation, int64(2), int64(DSQLDrainMillis)).WillReturnResult(updated)
+	mock.ExpectExec("").WithArgs(schemaID, generation+1, generation, int64(2), int64(DSQLDrainMillis)).WillReturnResult(updated)
 	mock.ExpectExec("").WithArgs(schemaID, generation+1, "hash", "apply-promotion", "").WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectExec("").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
 		pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	mock.ExpectExec("").WithArgs(schemaID, int64(1)).WillReturnResult(updated)
+	mock.ExpectExec("").WithArgs(schemaID, int64(2)).WillReturnResult(updated)
 	mock.ExpectExec("").WithArgs(schemaID).WillReturnResult(updated)
 	mock.ExpectExec("").WithArgs(schemaID, generation).WillReturnResult(updated)
 	mock.ExpectExec("").WithArgs(schemaID, generation+1, generation).WillReturnResult(updated)
@@ -46,9 +49,16 @@ func TestDSQLCorpusPromotionFence(t *testing.T) {
 	if err := AdmitWriter(ctx, mock, registry, schemaID, generation, true, false); err != nil {
 		t.Fatalf("AdmitWriter: %v", err)
 	}
-	freeze, err := BeginFreeze(ctx, mock, registry, schemaID, generation, false)
+	if retired, err := EverRetired(ctx, mock, registry, schemaID, []int16{1}); err != nil || !retired[1] {
+		t.Fatalf("EverRetired = %v, %v", retired, err)
+	}
+	pending, err := BeginFreeze(ctx, mock, registry, schemaID, generation, false)
 	if err != nil {
 		t.Fatalf("BeginFreeze: %v", err)
+	}
+	freeze, err := pending.StartDrain(ctx, mock, registry)
+	if err != nil {
+		t.Fatalf("StartDrain: %v", err)
 	}
 	if remaining, err := freeze.DrainRemaining(ctx, mock, DSQLDrainMillis); err != nil || remaining != 0 {
 		t.Fatalf("DrainRemaining = %d, %v", remaining, err)
@@ -78,13 +88,15 @@ func TestDSQLCorpusPromotionFence(t *testing.T) {
 		t.Fatalf("the fence sent other statements than recorded: %v", err)
 	}
 
-	statements := make([]corpus.Statement, 0, len(FenceColumns)+12)
+	statements := make([]corpus.Statement, 0, len(FenceColumns)+14)
 	for _, ddl := range FenceStatements(registry) {
 		statements = append(statements, corpus.Rendered("internal/schemaledger/ddl.go:fenceColumnDDL", ddl))
 	}
 	statements = append(statements, rec.Take(t,
 		"internal/schemaledger/fence.go:ReadFence",
+		"internal/schemaledger/retired.go:EverRetired",
 		"internal/schemaledger/fence.go:BeginFreeze",
+		"internal/schemaledger/fence.go:PendingFreeze.StartDrain",
 		"internal/schemaledger/fence.go:Freeze.DrainRemaining",
 		"internal/schemaledger/fence.go:Freeze.Hold",
 		"internal/schemaledger/store.go:activatePointer",

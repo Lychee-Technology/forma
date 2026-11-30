@@ -12,7 +12,6 @@ import (
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/cdcv2"
 	"github.com/lychee-technology/forma/internal/manifestv2"
-	"github.com/lychee-technology/forma/internal/schemaledger"
 	"go.uber.org/zap"
 )
 
@@ -33,7 +32,7 @@ type deltaStager struct {
 	db        *sql.DB
 	store     manifestv2.Store
 	cfg       CDCConfig
-	registry  forma.SchemaRegistry
+	fence     generationFence
 	attrCache forma.SchemaAttributeCache
 	logger    *zap.Logger
 }
@@ -118,7 +117,7 @@ func (s *deltaStager) stageChunk(ctx context.Context, req cdcv2.DeltaRequest, ro
 	}
 	// The export wrote through this run's declared types; an object exported
 	// across a newly recorded generation is never staged (#733).
-	if err := schemaledger.RequireUnchanged(ctx, s.registry, req.SchemaID); err != nil {
+	if err := s.fence.require(ctx, req.SchemaID); err != nil {
 		return manifestv2.File{}, false, fmt.Errorf("stage delta object %s: %w", key, err)
 	}
 	obj, err := s.duck.describeExport(ctx, scratch.path)

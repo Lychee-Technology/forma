@@ -223,9 +223,12 @@ apply-promotion
 
 1. **冻结。** 在 schema registry 行上标记冻结。冻结期间该 schema 的写入全部被拒绝，`apply-schema` 不为它记录 generation；读取不受影响。
 2. **排空。** 等到冻结之前开始的写入都不可能再提交：PostgreSQL 上冻结语句本身等待在途写入结束（写入事务持有共享 advisory lock）；
-   Aurora DSQL 上等待冻结满 5 分 30 秒（DSQL 的事务时限加余量）。
+   Aurora DSQL 上在冻结提交之后另开一个事务记下排空起点，再等它满 5 分 30 秒（DSQL 的事务时限加余量）；起点不早于冻结提交，
+   因此冻结事务本身提交得再慢，提交前读到“未冻结”的写入也都早于起点开始。
 3. **回填。** 每个事务处理一页行：取每行的写锁，读取该行，让每个被提升的列恰好持有该属性 `eav_data` 记录的图像——写入 NULL 或不同的列，
-   清除没有记录对应的列值。记录保留不删，行版本与 `change_log` 不变。
+   清除没有记录对应的列值。记录保留不删，行版本与 `change_log` 不变——唯一的例外是账本中曾记录为 retired 的属性：retired 期间的
+   flush 发布的副本不含该属性，重新声明也不会重新发布，所以持有该属性值记录的行会推进版本并写入 `change_log`（`--change-log-table`），
+   由下一次 flush 带着该值重新发布。
 4. **激活。** 一条语句记录 generation、解除冻结并把新 generation 设为该 schema 的 writer floor。
 
 图像按读取路径自身的标准无损：记录用仅 EAV 的读取解码、用写入路径的适配检查与列存储写入、再用绑定读取解码，两次结果必须相等。
@@ -235,7 +238,9 @@ apply-promotion
 激活后，仍加载旧声明（或更早 generation）的进程对该 schema 的每次写入都被拒绝，须像 `apply-schema` 之后一样滚动发布数据面。
 若某个唯一键覆盖了被提升的属性，新声明的进程在 `build-unique-keys` 从列重新构建该键之前拒绝启动（键记录了构建时的存储位置，#651）；
 提升后立即运行启动错误中给出的 `build-unique-keys` 命令。
-系统列（`ltbase_*`）不能作为提升目标；retired 的仅 EAV 属性须先用 `apply-schema` 重新声明为仅 EAV 再提升；
+通过公开的 `cdc.RunOnce` 使用不跟踪 generation 的自定义 registry 时，须设置 `Config.SchemaRegistryTable`；该 schema 一旦被提升（或正在回填），
+这样的运行会以 `cdc.ErrGenerationUnverifiable` 拒绝它，须改用 generation gate 准入的 registry（`factory.NewFileSchemaRegistryContext`）。
+系统列（`ltbase_*`）不能作为提升目标；retired 的仅 EAV 属性须先用 `apply-schema` 重新声明为仅 EAV 再提升（提升时按上文重新发布）；
 目标列须是没有任何属性用过的主表列（包括该属性自己以前用过的列）。
 
 ```bash
@@ -246,12 +251,14 @@ forma-tools apply-promotion --schema orders --abort
 
 repair-retained
 ---------------
-判断某个 schema 在其 active generation 已绑定主表列的属性（含 retired）名下仍留在 `eav_data` 中的记录（#742）。整行读取在列有值时忽略这类记录，
-在列为 NULL（或属性是系统列别名）时拒绝读取该行，因此：
+判断某个 schema 在其 active generation 已绑定主表列的属性（含 retired）名下仍留在 `eav_data` 中的记录（#742）。整行读取只在列持有该记录自身图像时忽略这类记录，
+在列为 NULL、属性是系统列别名、或列值与记录不同（或无法比较）时拒绝读取该行，更新也一样被拒绝，因此：
 
 - 列为 NULL 的记录：无损移入该列，行版本前进、唯一键条目同步，并写入 `change_log` 等待下一次 flush（#742 之前的版本记录绑定时没有回填）；
 - 列已持有其值的记录：计数；加 `--delete-mirrored` 时删除。只有当所有进程都运行绑定该属性的声明后才使用该参数，旧声明的进程仍读取这些记录；
-- 与列值不同或没有无损图像的记录：列出并保留，列值不会被覆盖。通过 API 更新该行会保留列值并删除记录；
+- 与列值不同、或无法与列值比较的记录（冲突）：列出并保留，列值不会被覆盖，该行的读取和更新都被拒绝，因此任何更新都不会删除这条记录。
+  由操作者显式决定：`--keep-column` 删除记录（值丢失），`--keep-record` 把记录的值写入列、行版本前进并写入 `change_log`。两者互斥；
+- 列为 NULL 且没有无损图像的记录：列出并保留；
 - 系统列别名下的记录：列出并保留；加 `--discard-aliased` 时删除（值丢失）。
 
 只要列出了记录就以非零状态退出。运行期间写入方无需停止：每页取行的写锁，并且只在所判断的 generation 仍为 active、schema 未冻结时提交。
@@ -261,6 +268,7 @@ repair-retained
 forma-tools repair-retained --schema-dir ./schemas --schema orders --dry-run
 forma-tools repair-retained --schema-dir ./schemas --schema orders
 forma-tools repair-retained --schema-dir ./schemas --schema orders --delete-mirrored
+forma-tools repair-retained --schema-dir ./schemas --schema orders --keep-record
 ```
 
 baseline-schema

@@ -28,9 +28,11 @@ type promotionOptions struct {
 	pageSize  int
 	// abort lowers a freeze an interrupted apply-promotion left.
 	abort bool
-	// drainMillis and afterPage are promotion.Options' test seams.
-	drainMillis int64
-	afterPage   func()
+	// drainMillis, afterPage and beforeFreezeCommit are promotion.Options'
+	// test seams.
+	drainMillis        int64
+	afterPage          func()
+	beforeFreezeCommit func()
 }
 
 func (o promotionOptions) run(out io.Writer) promotion.Options {
@@ -38,6 +40,7 @@ func (o promotionOptions) run(out io.Writer) promotion.Options {
 		Registry: o.schemaTable,
 		Tables:   model.StorageTables{EntityMain: o.entityMain, EAVData: o.eavTable, ChangeLog: o.changeLog},
 		Engine:   o.engine, PageSize: o.pageSize, Out: out, DrainMillis: o.drainMillis, AfterPage: o.afterPage,
+		BeforeFreezeCommit: o.beforeFreezeCommit,
 	}
 }
 
@@ -45,6 +48,8 @@ func registerPromotionFlags(flags *flag.FlagSet, opts *promotionOptions) (*postg
 	pg, portErr := registerLedgerFlags(flags, &opts.ledgerToolOptions)
 	registerEntityMainFlag(flags, &opts.ledgerToolOptions, "Entity main table whose columns are filled")
 	flags.StringVar(&opts.eavTable, "eav-table", bootstrap.Env("EAV_TABLE", "eav_dev"), "EAV data table name")
+	flags.StringVar(&opts.changeLog, "change-log-table", bootstrap.Env("CHANGE_LOG_TABLE", "change_log_dev"),
+		"Change log table a row is queued in for the next flush")
 	flags.IntVar(&opts.pageSize, "page-size", internal.MaxRetainedPageRows,
 		fmt.Sprintf("Rows each transaction judges, at most %d (a page stays under Aurora DSQL's row limit a transaction)", internal.MaxRetainedPageRows))
 	engine := flags.String("db-engine", bootstrap.Env("DB_ENGINE", string(forma.EnginePostgreSQL)),

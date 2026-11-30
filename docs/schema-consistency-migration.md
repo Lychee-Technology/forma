@@ -1320,14 +1320,14 @@ two categories. A record the column does not hold is a failure, by row:
 - eav_data records kept from before an EAV-to-bound promotion that the attribute's main column does not hold, in eav_data_dev:
   schema=orders schema_id=100 attribute=qty row_id=… : main column integer_01 is NULL and the record holds 7
 - eav_data records kept from before an EAV-to-bound promotion that the attribute's main column does not hold, in eav_data_dev:
-  schema=orders schema_id=100 attribute=qty row_id=… : main column integer_01 holds 5 and the record holds 9; every route reads the column. …
+  schema=orders schema_id=100 attribute=qty row_id=… : main column integer_01 holds 5 and the record holds 9; every route refuses the row until --keep-column deletes the record or --keep-record moves its value into the column
 ```
 
 | the line says | what each tier answers | repair |
 |---|---|---|
 | the column is NULL and the record holds a value | the OLTP read refuses the row, and so does every update of it; a parquet copy holds NULL | `repair-retained` moves the record into the column and queues the row for the next flush |
-| the column holds one value and the record another | every route answers the column | decide which is right: any update of the row through the API keeps the column's value and deletes the record; to keep the record's value, write it through the API |
-| the record has no lossless image (for example a fraction under `integer`) | as the column: refused when it is NULL, the column's value otherwise | rewrite the attribute through the API |
+| the column holds one value and the record another | the OLTP read refuses the row, and so does every update of it, so no update deletes the record; a parquet copy holds the column's value | decide which is right: `repair-retained --keep-column` deletes the record, `repair-retained --keep-record` moves its value into the column and queues the row |
+| the record has no lossless image (for example a fraction under `integer`) | the OLTP read refuses the row, and so does every update of it | behind a NULL column, correct the record by hand; beside a column that holds a value, `repair-retained --keep-column` deletes it |
 | the attribute aliases a system column | the OLTP read refuses the row | declare the attribute EAV-only again with `apply-schema` to read the record, or delete it with `repair-retained --discard-aliased` |
 
 A record the column already holds is informational, one line a schema:

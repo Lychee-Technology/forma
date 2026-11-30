@@ -353,6 +353,9 @@ func (e *Env) buildCDCConfig() cdc.CDCConfig {
 		// The epochs read before e.Registry loaded (loadRegistry): every run
 		// is given the registry they belong to.
 		RegistryEpochs: e.RegistryEpochs,
+		// A registry the gate admitted ignores it; a test's own registry
+		// that tracks no generation is fenced through it (#742).
+		SchemaRegistryTable: e.Tables.SchemaRegistry,
 	}
 	return cfg
 }

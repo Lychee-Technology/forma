@@ -69,6 +69,10 @@ type Options struct {
 	// AfterPage, when set, runs after each page commits. Tests interleave
 	// other work with a run through it.
 	AfterPage func()
+	// BeforeFreezeCommit, when set, runs inside the freeze's transaction
+	// after its statement and before its commit: a test delays the commit
+	// through it, and admits a writer in the meantime.
+	BeforeFreezeCommit func()
 }
 
 // Resolve validates o and sets the engine's drain.
@@ -125,7 +129,7 @@ const MaxListed = 50
 
 // Totals is what a pass over a schema's rows did.
 type Totals struct {
-	Rows, Filled, Cleared, Mirrored, Deleted int
+	Rows, Filled, Cleared, Mirrored, Deleted, Requeued int
 	// Refused counts the records the pass left as found, and Listed names
 	// the first MaxListed of them.
 	Refused int
@@ -141,6 +145,7 @@ func (t *Totals) add(page internal.RetainedPage) {
 	t.Cleared += page.Cleared
 	t.Mirrored += page.Mirrored
 	t.Deleted += page.Deleted
+	t.Requeued += page.Requeued
 	t.Refused += len(page.Refused)
 	t.Listed = appendUpTo(t.Listed, page.Refused)
 	t.Pending = appendUpTo(t.Pending, page.Pending)

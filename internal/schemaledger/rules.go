@@ -85,7 +85,9 @@ func Judge(old, next Entry) Change {
 //     so the records could never be moved there;
 //   - a retired attribute's records were left out of every flush while it
 //     was retired, and declaring it again is its own change, so it is
-//     declared again EAV-only first;
+//     declared again EAV-only first. Its retired history is not lost then:
+//     apply-promotion reads it from the ledger (EverRetired) and republishes
+//     the rows that hold the attribute;
 //   - any other promotion needs the backfill.
 func promotion(c Change) Change {
 	switch {

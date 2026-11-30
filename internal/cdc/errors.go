@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/lychee-technology/forma"
-	"github.com/lychee-technology/forma/internal/schemaledger"
 	"github.com/lychee-technology/forma/internal/sqlgen"
 	"go.uber.org/zap"
 )
@@ -46,16 +45,17 @@ func resolveRequiredAttrCache(reg forma.SchemaRegistry, schemaID int16) (forma.S
 }
 
 // resolveRunAttrCache is the run-start pre-flight of cdc-flush and cdc-init:
-// resolveRequiredAttrCache, and the schema's active generation still the one
-// the registry started on. A long-lived process (the CDC runner, a warm
-// Lambda) must not start a run on a declaration apply-schema has superseded
-// (#733).
-func resolveRunAttrCache(ctx context.Context, reg forma.SchemaRegistry, schemaID int16) (forma.SchemaAttributeCache, error) {
+// resolveRequiredAttrCache, and the run's generation fence. A long-lived
+// process (the CDC runner, a warm Lambda) must not start a run on a
+// declaration apply-schema has superseded (#733), and no run may export a
+// schema an EAV-to-bound promotion bound through a registry that cannot show
+// it loaded the promoted declaration (#742, generation_fence.go).
+func resolveRunAttrCache(ctx context.Context, fence generationFence, reg forma.SchemaRegistry, schemaID int16) (forma.SchemaAttributeCache, error) {
 	cache, err := resolveRequiredAttrCache(reg, schemaID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve run attribute cache: %w", err)
 	}
-	if err := schemaledger.RequireUnchanged(ctx, reg, schemaID); err != nil {
+	if err := fence.require(ctx, schemaID); err != nil {
 		return nil, fmt.Errorf("schema %d: %w", schemaID, err)
 	}
 	return cache, nil
@@ -82,10 +82,10 @@ type FlushReport struct {
 
 // resolveRunAttrCaches runs resolveRunAttrCache for every schema of a run.
 // One unresolvable schema fails the whole run before any side effect (#193).
-func resolveRunAttrCaches(ctx context.Context, reg forma.SchemaRegistry, schemaIDs []int64) (map[int16]forma.SchemaAttributeCache, error) {
+func resolveRunAttrCaches(ctx context.Context, fence generationFence, reg forma.SchemaRegistry, schemaIDs []int64) (map[int16]forma.SchemaAttributeCache, error) {
 	caches := make(map[int16]forma.SchemaAttributeCache, len(schemaIDs))
 	for _, sid := range schemaIDs {
-		cache, err := resolveRunAttrCache(ctx, reg, int16(sid))
+		cache, err := resolveRunAttrCache(ctx, fence, reg, int16(sid))
 		if err != nil {
 			return nil, fmt.Errorf("resolve attribute caches of the run's %d schemas: %w", len(schemaIDs), err)
 		}

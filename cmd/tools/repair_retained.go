@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/lychee-technology/forma/internal/bootstrap"
 	"github.com/lychee-technology/forma/internal/promotion"
 	"github.com/lychee-technology/forma/internal/schemameta"
 )
@@ -20,6 +19,8 @@ type retainedRepairOptions struct {
 	promotionOptions
 	deleteMirrored bool
 	discardAliased bool
+	keepColumn     bool
+	keepRecord     bool
 }
 
 // runRepairRetained moves or removes the eav_data records a schema keeps
@@ -28,16 +29,21 @@ func runRepairRetained(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("repair-retained", flag.ContinueOnError)
 	flags.SetOutput(os.Stdout)
 	flags.Usage = func() {
-		fmt.Println("Usage: forma-tools repair-retained --schema-dir <dir> --schema <name> [--dry-run] [--delete-mirrored] [options]")
+		fmt.Println("Usage: forma-tools repair-retained --schema-dir <dir> --schema <name> [--dry-run] [--delete-mirrored] " +
+			"[--keep-column | --keep-record] [options]")
 		fmt.Println("")
 		fmt.Println("Judges every eav_data record one schema keeps under an attribute its active generation binds to a main")
 		fmt.Println("column. Every route reads such an attribute from its column alone, and a read refuses a row whose record")
-		fmt.Println("sits behind a NULL column, so:")
+		fmt.Println("its column does not hold, so:")
 		fmt.Println("  - a record behind a NULL column is moved into it, losslessly or not at all, and the row is queued for")
 		fmt.Println("    the next CDC flush: a release before apply-promotion recorded such a binding without a backfill;")
 		fmt.Println("  - a record its column already holds is counted, and deleted with --delete-mirrored. Pass that only")
 		fmt.Println("    once every process runs a declaration that binds the attribute: an older one reads the record;")
-		fmt.Println("  - a record whose value differs from its column's, or with no lossless image, is listed and left;")
+		fmt.Println("  - a record whose value differs from its column's, or that has no image to compare with it, is a")
+		fmt.Println("    conflict: it is listed and left, the row stays refused, and no update can delete the record. Resolve")
+		fmt.Println("    it with --keep-column, which deletes the record, or --keep-record, which moves its value into the")
+		fmt.Println("    column and queues the row;")
+		fmt.Println("  - a record behind a NULL column with no lossless image is listed and left;")
 		fmt.Println("  - a record under a system-column alias is listed and left, or deleted with --discard-aliased.")
 		fmt.Println("It exits non-zero while it lists a record. Writers keep running: each page takes its rows' write locks.")
 		fmt.Println("Run it with the schema directory the data plane runs, so the unique keys it maintains are the ones enforced.")
@@ -47,9 +53,10 @@ func runRepairRetained(ctx context.Context, args []string) error {
 	}
 	var opts retainedRepairOptions
 	pg, engine, portErr := registerPromotionFlags(flags, &opts.promotionOptions)
-	flags.StringVar(&opts.changeLog, "change-log-table", bootstrap.Env("CHANGE_LOG_TABLE", "change_log_dev"), "Change log table a moved row is queued in")
 	flags.BoolVar(&opts.deleteMirrored, "delete-mirrored", false, "Delete each record its column already holds")
 	flags.BoolVar(&opts.discardAliased, "discard-aliased", false, "Delete each record under a system-column alias; its value is lost")
+	flags.BoolVar(&opts.keepColumn, "keep-column", false, "Resolve each conflict for the column: delete the record; its value is lost")
+	flags.BoolVar(&opts.keepRecord, "keep-record", false, "Resolve each conflict for the record: move its value into the column and queue the row")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -64,6 +71,9 @@ func runRepairRetained(ctx context.Context, args []string) error {
 	}
 	if opts.schemaDir == "" || opts.changeLog == "" {
 		return errors.New("--schema-dir and --change-log-table are required")
+	}
+	if opts.keepColumn && opts.keepRecord {
+		return errors.New("--keep-column and --keep-record are exclusive: a conflict keeps one of the two values")
 	}
 	pool, err := buildToolPostgresPool(ctx, pg.databaseConfig("DB_PASSWORD", toolPostgresPoolSettings{
 		maxConnections: 2,
@@ -85,6 +95,7 @@ func repairRetained(ctx context.Context, pool *pgxpool.Pool, opts retainedRepair
 	schema := schemas[0]
 	repair := promotion.RepairOptions{
 		Options: opts.run(out), DeleteMirrored: opts.deleteMirrored, DiscardAliased: opts.discardAliased, DryRun: opts.dryRun,
+		KeepColumn: opts.keepColumn, KeepRecord: opts.keepRecord,
 	}
 	if !opts.dryRun {
 		// The gated registry of --schema-dir: the declaration the data plane

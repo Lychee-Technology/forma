@@ -59,7 +59,7 @@ type run struct {
 	targets []internal.RetainedTarget
 }
 
-func newRun(pool *pgxpool.Pool, opts Options, plan schemaledger.Plan) (*run, error) {
+func newRun(ctx context.Context, pool *pgxpool.Pool, opts Options, plan schemaledger.Plan) (*run, error) {
 	if err := opts.Resolve(); err != nil {
 		return nil, err
 	}
@@ -71,8 +71,21 @@ func newRun(pool *pgxpool.Pool, opts Options, plan schemaledger.Plan) (*run, err
 		return nil, err
 	}
 	r := &run{pool: pool, repo: repo, opts: opts, plan: plan}
+	attrIDs := make([]int16, 0, len(plan.Promotions()))
 	for _, c := range plan.Promotions() {
-		r.targets = append(r.targets, TargetOf(c.New))
+		attrIDs = append(attrIDs, c.New.AttrID)
+	}
+	// A flush while an attribute was retired published its rows without it,
+	// and declaring it again republished none of them: the backfill queues
+	// the rows that hold it (internal.RetainedTarget.Republish).
+	retired, err := schemaledger.EverRetired(ctx, pool, opts.Registry, plan.SchemaID, attrIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read which promoted attributes of schema %s were once retired: %w", plan.SchemaName, err)
+	}
+	for _, c := range plan.Promotions() {
+		target := TargetOf(c.New)
+		target.Republish = retired[c.New.AttrID]
+		r.targets = append(r.targets, target)
 	}
 	return r, nil
 }
@@ -85,7 +98,7 @@ func (r *run) request(after uuid.UUID, hold func(ctx context.Context, tx pgx.Tx)
 // answers an error when a record has no lossless image. Writers are
 // running, so the counts are a preview, not a verdict.
 func DryRun(ctx context.Context, pool *pgxpool.Pool, opts Options, plan schemaledger.Plan) error {
-	r, err := newRun(pool, opts, plan)
+	r, err := newRun(ctx, pool, opts, plan)
 	if err != nil {
 		return err
 	}
@@ -95,8 +108,9 @@ func DryRun(ctx context.Context, pool *pgxpool.Pool, opts Options, plan schemale
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(opts.Out, "Dry run over %d row(s): %d value(s) to move, %d already in their column, %d column value(s) with no record to clear.\n",
-		totals.Rows, totals.Filled, totals.Mirrored, totals.Cleared)
+	fmt.Fprintf(opts.Out, "Dry run over %d row(s): %d value(s) to move, %d already in their column, %d column value(s) with no record to clear, "+
+		"%d row(s) of a once-retired attribute to queue for the next flush.\n",
+		totals.Rows, totals.Filled, totals.Mirrored, totals.Cleared, totals.Requeued)
 	if totals.Refused > 0 {
 		fmt.Fprintf(opts.Out, "%d record(s) have no lossless image in their column:\n", totals.Refused)
 		totals.PrintRefusals(opts.Out)
@@ -111,22 +125,42 @@ func DryRun(ctx context.Context, pool *pgxpool.Pool, opts Options, plan schemale
 // frozen by a run that is still able to say so; a run that died leaves the
 // freeze to Abort or to the next run, which takes it over.
 func Apply(ctx context.Context, pool *pgxpool.Pool, opts Options, plan schemaledger.Plan) error {
-	r, err := newRun(pool, opts, plan)
+	r, err := newRun(ctx, pool, opts, plan)
 	if err != nil {
 		return err
 	}
-	freeze, err := inTx(ctx, pool, func(tx schemaledger.Execer) (schemaledger.Freeze, error) {
-		return schemaledger.BeginFreeze(ctx, tx, opts.Registry, plan.SchemaID, plan.From, opts.advisoryLocks())
+	pending, err := inTx(ctx, pool, func(tx schemaledger.Execer) (schemaledger.PendingFreeze, error) {
+		pending, err := schemaledger.BeginFreeze(ctx, tx, opts.Registry, plan.SchemaID, plan.From, opts.advisoryLocks())
+		if err == nil && opts.BeforeFreezeCommit != nil {
+			opts.BeforeFreezeCommit()
+		}
+		return pending, err
 	})
 	if err != nil {
 		return fmt.Errorf("freeze schema %s: %w", plan.SchemaName, err)
 	}
 	fmt.Fprintf(opts.Out, "Froze the writes of schema %s (id %d) under generation %d (freeze %d).\n",
-		plan.SchemaName, plan.SchemaID, plan.From, freeze.Seq)
+		plan.SchemaName, plan.SchemaID, plan.From, pending.Seq)
+	// The drain starts in a transaction begun after the freeze committed,
+	// so it is measured from no earlier than the moment writers could see
+	// the freeze (schemaledger.PendingFreeze.StartDrain).
+	freeze, err := inTx(ctx, pool, func(tx schemaledger.Execer) (schemaledger.Freeze, error) {
+		return pending.StartDrain(ctx, tx, opts.Registry)
+	})
+	if err != nil {
+		err = fmt.Errorf("start the drain of schema %s: %w", plan.SchemaName, err)
+		return errors.Join(err, r.lower(ctx, pending, pending.Seq))
+	}
 	if err := r.backfillAndActivate(ctx, freeze); err != nil {
-		return errors.Join(err, r.lower(ctx, freeze))
+		return errors.Join(err, r.lower(ctx, freeze, freeze.Seq))
 	}
 	return nil
+}
+
+// releaser is a freeze this run can lower: a pending one or one whose
+// drain started.
+type releaser interface {
+	Release(ctx context.Context, tx schemaledger.Execer, registry string) (bool, error)
 }
 
 func (r *run) backfillAndActivate(ctx context.Context, freeze schemaledger.Freeze) error {
@@ -142,8 +176,9 @@ func (r *run) backfillAndActivate(ctx context.Context, freeze schemaledger.Freez
 	if err != nil {
 		return fmt.Errorf("backfill schema %s: %w", r.plan.SchemaName, err)
 	}
-	fmt.Fprintf(r.opts.Out, "Backfilled %d row(s): moved %d value(s), found %d already in their column, cleared %d column value(s) with no record.\n",
-		totals.Rows, totals.Filled, totals.Mirrored, totals.Cleared)
+	fmt.Fprintf(r.opts.Out, "Backfilled %d row(s): moved %d value(s), found %d already in their column, cleared %d column value(s) with no record, "+
+		"queued %d row(s) of a once-retired attribute for the next flush.\n",
+		totals.Rows, totals.Filled, totals.Mirrored, totals.Cleared, totals.Requeued)
 	if totals.Refused > 0 {
 		fmt.Fprintf(r.opts.Out, "%d record(s) have no lossless image in their column:\n", totals.Refused)
 		totals.PrintRefusals(r.opts.Out)
@@ -196,7 +231,7 @@ func (r *run) activate(ctx context.Context, freeze schemaledger.Freeze) error {
 
 // lower lowers the run's own freeze after a failure. It uses its own
 // deadline, so a cancelled run still lowers it.
-func (r *run) lower(ctx context.Context, freeze schemaledger.Freeze) error {
+func (r *run) lower(ctx context.Context, freeze releaser, seq int64) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	lowered, err := inTx(ctx, r.pool, func(tx schemaledger.Execer) (bool, error) {
@@ -204,13 +239,13 @@ func (r *run) lower(ctx context.Context, freeze schemaledger.Freeze) error {
 	})
 	switch {
 	case err != nil:
-		return fmt.Errorf("schema %s is still frozen: lowering freeze %d failed, run apply-promotion --abort: %w", r.plan.SchemaName, freeze.Seq, err)
+		return fmt.Errorf("schema %s is still frozen: lowering freeze %d failed, run apply-promotion --abort: %w", r.plan.SchemaName, seq, err)
 	case lowered:
 		fmt.Fprintf(r.opts.Out, "Lowered the freeze of schema %s: generation %d is still active, its eav_data records are untouched, "+
 			"and its writers write again.\n", r.plan.SchemaName, r.plan.From)
 	default:
 		fmt.Fprintf(r.opts.Out, "Freeze %d of schema %s was no longer in force (another run took it over, lowered it, or recorded a "+
-			"generation), so this run lowered nothing.\n", freeze.Seq, r.plan.SchemaName)
+			"generation), so this run lowered nothing.\n", seq, r.plan.SchemaName)
 	}
 	return nil
 }

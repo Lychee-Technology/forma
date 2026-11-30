@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lychee-technology/forma/internal/model"
+	"github.com/lychee-technology/forma/internal/transform"
 )
 
 // RetainedRepairRequest is one page of repair-retained's work on a schema
@@ -21,6 +22,16 @@ type RetainedRepairRequest struct {
 	// has no column to move into: the value is lost, by the operator's
 	// explicit choice.
 	DiscardAliased bool
+	// KeepColumn resolves a conflict (a record whose value differs from the
+	// value its column holds, or that has no image to compare) for the
+	// column: the record is deleted and its value is lost, by the operator's
+	// explicit choice.
+	KeepColumn bool
+	// KeepRecord resolves a conflict for the record: its image is written
+	// into the column as a repair writes a NULL column, so the row's version
+	// advances and it is queued for the next flush. A record with no image
+	// stays listed.
+	KeepRecord bool
 }
 
 // RepairRetainedPage judges the retained records of one page of rows
@@ -32,11 +43,16 @@ type RetainedRepairRequest struct {
 //     change_log, because the copy a flush published was exported from the
 //     NULL column;
 //   - a record its column already holds is counted, and deleted when asked;
+//   - a record that conflicts with its column is resolved as the operator
+//     asked (KeepColumn, KeepRecord), and otherwise left and reported;
 //   - any other record is left and reported.
 //
 // Deleting a record changes nothing any process on the active declaration
 // reads, so it leaves the row's version alone.
 func (r *DBPersistentRecordRepository) RepairRetainedPage(ctx context.Context, tables model.StorageTables, req RetainedRepairRequest) (RetainedPage, error) {
+	if req.KeepColumn && req.KeepRecord {
+		return RetainedPage{}, fmt.Errorf("repair retained records of schema id %d: keep the column or keep the record, not both", req.SchemaID)
+	}
 	if tables.ChangeLog == "" {
 		return RetainedPage{}, fmt.Errorf("repair retained records of schema id %d: change log table name is required: "+
 			"a repaired row is queued for the next flush", req.SchemaID)
@@ -106,10 +122,11 @@ type repairPlan struct {
 func (p *RetainedPage) judgeRepairRow(record *model.PersistentRecord, req RetainedRepairRequest) (repairPlan, error) {
 	var plan repairPlan
 	for _, target := range req.Targets {
-		j := judgeRepair(record, target)
+		j := resolveConflict(judgeRepair(record, target), req)
 		binding := target.Meta.ColumnBinding
 		switch {
-		case j.verdict == retainedRefused && model.IsSystemColumn(string(binding.ColumnName)) && req.DiscardAliased:
+		case j.verdict == retainedRefused && model.IsSystemColumn(string(binding.ColumnName)) && req.DiscardAliased,
+			j.verdict == retainedConflict && req.KeepColumn:
 			plan.dead = append(plan.dead, target.Meta.AttributeID)
 			continue
 		case j.verdict == retainedFill:
@@ -122,8 +139,12 @@ func (p *RetainedPage) judgeRepairRow(record *model.PersistentRecord, req Retain
 			if err := setColumn(plan.adopted, binding, j.image); err != nil {
 				return repairPlan{}, err
 			}
-			plan.pending = append(plan.pending, RetainedRefusal{RowID: record.RowID, Target: target.Name,
-				Reason: fmt.Sprintf("main column %s is NULL and the record holds %v", binding.ColumnName, j.image)})
+			column, holds := transform.ColumnValue(record, binding)
+			reason := fmt.Sprintf("main column %s is NULL and the record holds %v", binding.ColumnName, j.image)
+			if holds {
+				reason = fmt.Sprintf("main column %s holds %v and the record holds %v, kept by --keep-record", binding.ColumnName, column, j.image)
+			}
+			plan.pending = append(plan.pending, RetainedRefusal{RowID: record.RowID, Target: target.Name, Reason: reason})
 			if req.DeleteMirrored {
 				plan.dead = append(plan.dead, target.Meta.AttributeID)
 			}
@@ -133,6 +154,16 @@ func (p *RetainedPage) judgeRepairRow(record *model.PersistentRecord, req Retain
 		p.count(record.RowID, target, j)
 	}
 	return plan, nil
+}
+
+// resolveConflict turns a conflict the operator resolved for the record
+// into the write of its image. A conflict resolved for the column stays a
+// conflict here; judgeRepairRow deletes its record.
+func resolveConflict(j retainedJudgement, req RetainedRepairRequest) retainedJudgement {
+	if j.verdict == retainedConflict && req.KeepRecord && j.image != nil {
+		return retainedJudgement{verdict: retainedFill, image: j.image}
+	}
+	return j
 }
 
 // repairRow carries plan out on record's row.

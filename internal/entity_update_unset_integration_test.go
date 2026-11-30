@@ -97,19 +97,35 @@ func TestUnsetCommitsTheClear(t *testing.T) {
 }
 
 // TestUnsetOfABoundAttributeRemovesItsRetainedEAVRows pins that a bound
-// attribute that also has eav_data rows, retained from before its binding,
-// leaves neither the column value nor the rows behind: the EAV write replaces
-// every active attribute of the row.
+// attribute that also has an eav_data row, retained from before its binding
+// and mirrored by the column, leaves neither the column value nor the row
+// behind: the EAV write replaces every active attribute of the row. A
+// retained row that conflicts with the column is the only copy of its value,
+// so the Unset is refused and deletes nothing (#742, R1-F4).
 func TestUnsetOfABoundAttributeRemovesItsRetainedEAVRows(t *testing.T) {
 	env := setupUnsetDocPG(t)
 	rowID := env.mustCreate(t, unsetSchemaName, unsetBaseDoc())
 	attrID := env.attrID(t, unsetSchemaName, "label")
-	_, err := env.postgresPool.Exec(env.ctx, fmt.Sprintf(
-		"INSERT INTO %s (schema_id, row_id, attr_id, array_indices, value_text) VALUES ($1, $2, $3, '', 'retained')",
-		sanitizeIdentifier(env.tables.EAVData)), env.schemaID(t, unsetSchemaName), rowID, attrID)
-	require.NoError(t, err)
-	require.Equal(t, 1, env.eavRowCount(t, unsetSchemaName, rowID, attrID))
+	retain := func(value string) {
+		t.Helper()
+		_, err := env.postgresPool.Exec(env.ctx, fmt.Sprintf(
+			"DELETE FROM %[1]s WHERE schema_id = $1 AND row_id = $2 AND attr_id = $3; ", sanitizeIdentifier(env.tables.EAVData)),
+			env.schemaID(t, unsetSchemaName), rowID, attrID)
+		require.NoError(t, err)
+		_, err = env.postgresPool.Exec(env.ctx, fmt.Sprintf(
+			"INSERT INTO %s (schema_id, row_id, attr_id, array_indices, value_text) VALUES ($1, $2, $3, '', $4)",
+			sanitizeIdentifier(env.tables.EAVData)), env.schemaID(t, unsetSchemaName), rowID, attrID, value)
+		require.NoError(t, err)
+		require.Equal(t, 1, env.eavRowCount(t, unsetSchemaName, rowID, attrID))
+	}
 
+	retain("retained")
+	_, err := env.manager.Update(env.ctx, unsetOp(rowID, nil, forma.Unset("label")))
+	require.ErrorContains(t, err, "--keep-column", "an Unset over a conflicting retained record is refused")
+	assert.Equal(t, 1, env.eavRowCount(t, unsetSchemaName, rowID, attrID), "the refused Unset kept the record")
+	assert.NotNil(t, env.mainColumns(t, unsetSchemaName, rowID)["text_01"], "the refused Unset kept the column")
+
+	retain(unsetBaseDoc()["label"].(string))
 	_, err = env.manager.Update(env.ctx, unsetOp(rowID, nil, forma.Unset("label")))
 	require.NoError(t, err)
 

@@ -150,13 +150,26 @@ func TestReadRefusesListElementEAVIntegerImage(t *testing.T) {
 }
 
 // An eav_data record a column-bound attribute kept from before an
-// EAV-to-bound promotion is not decoded: the attribute's value is its column
-// (#742), so an image the declared type cannot hold fails no read beside a
-// column that holds a value.
-func TestReadIgnoresARetainedEAVIntegerImageBesideItsColumn(t *testing.T) {
+// EAV-to-bound promotion is the only copy of its value. One the declared type
+// cannot hold has no image to compare with the column, so the read refuses
+// the row rather than answer the column and let an update delete the record
+// (#742, R1-F4).
+func TestReadRefusesARetainedEAVIntegerImageBesideItsColumn(t *testing.T) {
+	ctx := context.Background()
 	row := seedEAVIntRow(t)
 	plantEAVImage(row, 5, "", eavIntImage{1001.5, "1001.5"})
-	assertEqualValue(t, "qty", int32(1), storedEAVIntRow(t, row)["qty"])
+	_, err := row.em.Get(ctx, &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
+	if err == nil {
+		t.Fatalf("a read beside a retained record with no image answered the row")
+	}
+	if errors.Is(err, forma.ErrInvalidInput) {
+		t.Fatalf("a retained record is read-path drift, not input: %v", err)
+	}
+	for _, want := range []string{row.rowID.String(), "attribute qty (id 5)", "no image to compare", "1001.5", "--keep-column"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected the error to name %q, got %v", want, err)
+		}
+	}
 }
 
 // The declared type's own bounds read exactly, from a plain token and from

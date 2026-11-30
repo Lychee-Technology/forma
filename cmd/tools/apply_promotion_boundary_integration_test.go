@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/factory"
 	"github.com/lychee-technology/forma/internal/schemaledger"
@@ -203,5 +204,80 @@ func TestARecordUnderASystemColumnAliasIsRefusedAndDiscardedOnlyOnRequest(t *tes
 	}
 	if got := getOrder(t, em, row); got["made"] == nil {
 		t.Fatalf("after the discard the row reads %v, want the alias answered from its column", got)
+	}
+}
+
+// TestABackfillWaitsOutAWriterAdmittedJustBeforeASlowFreezeCommit (R1-F1):
+// under the aurora-dsql engine a freeze excludes writers by its age, and the
+// age is counted from no earlier than the freeze's commit. Here the freeze's
+// transaction takes longer than a whole drain to commit, and a write
+// transaction is admitted just before the commit: it reads the schema
+// unfrozen, writes another row first and the first page's row after half a
+// drain. Counted from the freeze statement, the drain would be over at the
+// commit, the first page would backfill the row before that write, and the
+// binding would be recorded over a column that lacks its value. Counted from
+// the commit, the page runs after the writer ended, and moves what it wrote.
+func TestABackfillWaitsOutAWriterAdmittedJustBeforeASlowFreezeCommit(t *testing.T) {
+	pt := newPromotionTarget(t)
+	registry, err := factory.NewFileSchemaRegistry(pt.pool, pt.opts.schemaTable, pt.opts.schemaDir)
+	if err != nil {
+		t.Fatalf("load the registry: %v", err)
+	}
+	em, err := pt.managerWith(registry, pt.opts.schemaDir, forma.EngineAuroraDSQL)
+	if err != nil {
+		t.Fatalf("start an aurora-dsql manager: %v", err)
+	}
+	t.Cleanup(func() { _ = em.Close() })
+	txr, err := factory.NewTransactor(em)
+	if err != nil {
+		t.Fatalf("transactor: %v", err)
+	}
+	rows := fiveOrders(t, em)
+	first, last := rows[0], rows[4]
+
+	const drain = 800 * time.Millisecond
+	ctx := context.Background()
+	admitted, wrote := make(chan struct{}), make(chan error, 1)
+	pt.declare(t, ordersPromoted())
+	out, err := pt.promote(t, func(o *promotionOptions) {
+		o.engine, o.drainMillis = forma.EngineAuroraDSQL, drain.Milliseconds()
+		o.beforeFreezeCommit = func() {
+			time.Sleep(drain + 200*time.Millisecond)
+			go func() {
+				wrote <- txr.InTx(ctx, func(ctx context.Context, tx forma.Tx) error {
+					if _, err := tx.Update(ctx, orderUpdate(last, 50)); err != nil {
+						return err
+					}
+					close(admitted)
+					time.Sleep(drain / 2)
+					_, err := tx.Update(ctx, orderUpdate(first, 10))
+					return err
+				})
+			}()
+			<-admitted
+		}
+	})
+	if err != nil {
+		t.Fatalf("apply-promotion: %v\n%s", err, out)
+	}
+	if err := <-wrote; err != nil {
+		t.Fatalf("the write admitted before the freeze committed: %v", err)
+	}
+	if s := pt.stored(t, first); s.qty == nil || *s.qty != 10 {
+		t.Fatalf("the first page's row stores %+v, want the in-flight write's 10 in the column", s)
+	}
+	if s := pt.stored(t, last); s.qty == nil || *s.qty != 50 {
+		t.Fatalf("the last row stores %+v, want the in-flight write's 50 in the column", s)
+	}
+	promoted := pt.manager(t)
+	if got := getOrder(t, promoted, first); fmt.Sprint(got["qty"]) != "10" {
+		t.Fatalf("after the promotion the first row reads %v", got)
+	}
+}
+
+// orderUpdate sets qty on row.
+func orderUpdate(row uuid.UUID, qty int) *forma.EntityOperation {
+	return &forma.EntityOperation{
+		EntityIdentifier: forma.EntityIdentifier{SchemaName: promotionSchema, RowID: row}, Updates: map[string]any{"qty": qty},
 	}
 }
