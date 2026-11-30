@@ -900,7 +900,8 @@ leaves the previous generation active and its data as it was.
   column and `repair-retained`, and so does an update's merge base.
 - **`repair-retained --schema <name>`** judges the records a schema keeps
   under the attributes its active generation binds, retired ones included.
-  It moves a record into a NULL column, advances the row's version, brings
+  It moves a record into a NULL column of an active attribute, advances the
+  row's version, brings
   its unique-key entries in line and queues it for the next flush, because
   the published copy was exported from the NULL column. It never overwrites
   a column that holds a value on its own judgement: a record that conflicts
@@ -910,7 +911,13 @@ leaves the previous generation active and its data as it was.
   version and queue the row). `--delete-mirrored` deletes the records the
   columns hold; pass it only once every process runs a declaration that
   binds the attribute. `--discard-aliased` deletes a record under a
-  system-column alias. It exits non-zero while it lists a record.
+  system-column alias. It exits non-zero while it lists a record. A record
+  under a retired attribute is listed and never moved: no flush exports a
+  retired attribute, so the row it would queue is published without the
+  value, and declaring the attribute again is an ordinary apply that
+  republishes nothing. The column would then answer a value its clean copy
+  lacks. Declare the attribute again first; its row is refused until the
+  repair moves the record, and a flush on that declaration publishes it.
 - **`validate-schema-consistency`** reports each retained record the column
   does not hold as a failure, by row, and the mirrored ones as one
   informational line a schema
@@ -1022,8 +1029,25 @@ the promoted value, and mark it flushed. A promoted schema is flushed through
 a registry the generation gate admitted (`factory.NewFileSchemaRegistryContext`,
 which `cdc-flush` and `cdc-init` use).
 
+A run through a registry the gate admitted is checked against the active
+generation's entries as well as its number (`schemaledger.RequireExportable`,
+`cdc.ErrDeclarationIncomplete`). The gate admits a declaration that lacks an
+attribute the active generation holds, or holds it retired, as a process
+older than an addition or a re-declaration, and labels it with the active
+generation, so `RequireUnchanged` alone passes it. A flush through it would
+publish a row written since without the attribute and mark it flushed:
+after a promotion, a write to the promoted column; before one, a write of an
+attribute added or declared again since that declaration. The run refuses
+such a schema before its first export and before staging each object, and
+the rows stay queued until a run on the recorded declaration flushes them.
+Writers are still admitted on such a declaration: they write nothing of the
+attribute.
+
 `repair-retained` does publish: a row whose record sat behind a NULL column
-was exported with NULL, so the repair queues it at a new version.
+was exported with NULL, so the repair queues it at a new version. It does so
+only for an active attribute ([Decision](#decision-1)): the flush that
+consumes the queued row exports what its declaration holds, and that
+declaration holds every active attribute.
 
 ### Limits
 
@@ -1056,7 +1080,15 @@ was exported with NULL, so the repair queues it at a new version.
 - **A CDC run through a caller-supplied registry** that tracks no generation
   can never flush a schema once it is promoted: it is refused rather than
   trusted ([Tiers](#tiers)). It is still not stopped by an ordinary apply
-  (#733). `cdc-flush` and `cdc-init` use the gated registry.
+  (#733), so before any promotion it can export a schema on a declaration
+  that lacks an attribute added since. `cdc-flush` and `cdc-init` use the
+  gated registry.
+- **CDC rolls with the declaration.** After `apply-schema` or
+  `apply-promotion` adds, declares again or binds an attribute, a CDC run
+  still on the previous `SCHEMA_DIR` refuses the schema
+  (`ErrDeclarationIncomplete`) until it is rolled onto the recorded one. Its
+  rows stay queued and the federated read answers them from PostgreSQL
+  meanwhile.
 - **Aurora DSQL** has run none of this. The fence's statements have no
   PostgreSQL-only construct besides the advisory lock, which the DSQL engine
   does not send, and the commit-time conflict the conditional writes rely on
@@ -1064,7 +1096,9 @@ was exported with NULL, so the repair queues it at a new version.
   row; neither PostgreSQL nor MiniStack reproduces it (#821).
 - **Not covered:** binding a bound attribute to another column, or back to
   EAV-only, leaves its values in the old column. Both are allowed today, and
-  both are outside #742. Declaring a retired attribute again EAV-only does
-  not republish the rows flushed while it was retired, so until it is
-  promoted, or those rows are written again, their copies lack it; the
-  promotion republishes them.
+  both are outside #742. Declaring a retired attribute again does not
+  republish the rows flushed while it was retired, so until those rows are
+  written again their copies lack it (#294, #342: retirement is effectively
+  irreversible for flushed rows). A promotion of such an attribute
+  republishes them, and `repair-retained` moves no value under a retired
+  binding, so neither tool adds a row to that set.

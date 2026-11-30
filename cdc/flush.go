@@ -90,6 +90,16 @@ func ReadRegistryEpochs(ctx context.Context, db *sql.DB, entityMain string) (map
 // Nothing of a refused schema is staged, published or marked.
 var ErrGenerationUnverifiable = internalcdc.ErrGenerationUnverifiable
 
+// ErrDeclarationIncomplete matches a flush that refused a schema because the
+// declaration its gated registry loaded does not hold every attribute the
+// schema's active generation holds active (#742): one it lacks, or holds
+// retired. The generation gate admits such a declaration for a process
+// older than an addition, a re-declaration or an EAV-to-bound promotion, and
+// a flush through it would publish a row written since without the
+// attribute and mark it flushed. Nothing of the schema is staged, published
+// or marked; run the flush on the recorded declaration.
+var ErrDeclarationIncomplete = internalcdc.ErrDeclarationIncomplete
+
 // ErrSchemaLockLost matches a flush whose per-schema lock ended before its
 // work did: under the aurora-dsql engine, a lease the run could not renew in
 // time, or one another holder took over after it expired (#633). The schema's

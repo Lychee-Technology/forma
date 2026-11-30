@@ -33,6 +33,13 @@ type RetainedTarget struct {
 	// published its rows without it, so the backfill queues every row that
 	// holds a value record of it for the next flush (a promotion only).
 	Republish bool
+	// Retired says the active generation records the attribute retired (a
+	// repair only). No flush exports a retired attribute, and declaring it
+	// again is an ordinary apply that republishes nothing, so a repair
+	// moves no value into its column: the queued row would be published
+	// without it, and the column would answer a value its clean copy lacks
+	// once the attribute is declared again (#742).
+	Retired bool
 }
 
 // RetainedRefusal is one record a page left as it found it.

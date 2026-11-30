@@ -832,7 +832,10 @@ order.
    generation records the new `attributeID`, the data-plane gate
    (`schemaledger.Contained`) refuses to start a process that declares it.
    Processes still on the previous `SCHEMA_DIR` keep running while you roll,
-   because lacking an attribute the active generation holds is allowed. A
+   because lacking an attribute the active generation holds is allowed,
+   except a CDC run on a build with #742: it refuses the schema
+   (`ErrDeclarationIncomplete`) until it is rolled, since it would publish
+   rows without the new attribute, and the rows stay queued meanwhile. A
    deployment without the ledger has no `apply-schema`: roll the new
    `SCHEMA_DIR` directly.
 3. Copy each row's value across with an application-level backfill (read

@@ -122,7 +122,7 @@ type repairPlan struct {
 func (p *RetainedPage) judgeRepairRow(record *model.PersistentRecord, req RetainedRepairRequest) (repairPlan, error) {
 	var plan repairPlan
 	for _, target := range req.Targets {
-		j := resolveConflict(judgeRepair(record, target), req)
+		j := retiredHoldsNoMove(resolveConflict(judgeRepair(record, target), req), target)
 		binding := target.Meta.ColumnBinding
 		switch {
 		case j.verdict == retainedRefused && model.IsSystemColumn(string(binding.ColumnName)) && req.DiscardAliased,
@@ -164,6 +164,21 @@ func resolveConflict(j retainedJudgement, req RetainedRepairRequest) retainedJud
 		return retainedJudgement{verdict: retainedFill, image: j.image}
 	}
 	return j
+}
+
+// retiredHoldsNoMove leaves, and lists, a record a repair would move into
+// the column of a retired attribute (RetainedTarget.Retired). Its value
+// reaches a published copy only through a flush that exports the
+// attribute, which no flush does while it is retired; once it is declared
+// again the row is refused until a repair moves the record, queues it and a
+// flush on that declaration publishes it.
+func retiredHoldsNoMove(j retainedJudgement, target RetainedTarget) retainedJudgement {
+	if !target.Retired || j.verdict != retainedFill {
+		return j
+	}
+	return refuseRetained("%s is retired, so no flush exports it: a value moved into main column %s now would reach no published "+
+		"copy, and declaring the attribute again republishes nothing. Declare it again with apply-schema, then run repair-retained",
+		target.Name, target.Meta.ColumnBinding.ColumnName)
 }
 
 // repairRow carries plan out on record's row.

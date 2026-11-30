@@ -15,9 +15,12 @@ import (
 //
 //   - declared again unrepaired, the row is refused on a read and on an
 //     unrelated update, which would otherwise delete the record;
-//   - repair-retained judges a retired binding like an active one, so a
-//     repair run while the attribute is retired moves the record, and
-//     declaring the attribute again reads the value.
+//   - repair-retained judges a retired binding and lists its record, but
+//     moves nothing into its column (R2-F2 of round 2): no flush exports a
+//     retired attribute, so the row it queued would be published without
+//     the value, and declaring the attribute again republishes nothing;
+//   - declared again, the repair moves the record and queues the row, and
+//     the value reads.
 func TestARecordUnderARetiredBindingIsRefusedOrRepairedOnceDeclaredAgain(t *testing.T) {
 	pt := newPromotionTargetOn(t, ordersPromoted())
 	row := createOrder(t, pt.manager(t), map[string]any{"sku": "a"})
@@ -57,12 +60,26 @@ func TestARecordUnderARetiredBindingIsRefusedOrRepairedOnceDeclaredAgain(t *test
 		t.Fatalf("the refused update changed the row: %+v, was %+v", s, before)
 	}
 
-	// Retired again, the repair moves the record; declared again, it reads.
+	// Retired again, the repair lists the record and moves nothing.
 	redeclare(withoutQty, 4)
-	if out, err := pt.repair(t); err != nil || !strings.Contains(out, "1 record(s) moved") {
-		t.Fatalf("repair-retained over a retired binding = %v, want the record moved\n%s", err, out)
+	pt.markFlushed(t)
+	retired := pt.stored(t, row)
+	if out, err := pt.repair(t); err == nil || !strings.Contains(out, "qty is retired") || !strings.Contains(out, "0 record(s) moved") {
+		t.Fatalf("repair-retained over a retired binding = %v, want the record listed and nothing moved\n%s", err, out)
 	}
+	if _, queued := pt.dirtyVersion(t, row); queued || pt.stored(t, row) != retired {
+		t.Fatalf("the repair while qty is retired wrote or queued the row: %+v, was %+v", pt.stored(t, row), retired)
+	}
+
+	// Declared again, the repair moves the record and queues the row.
 	redeclare(ordersPromoted(), 5)
+	if out, err := pt.repair(t); err != nil || !strings.Contains(out, "1 record(s) moved") {
+		t.Fatalf("repair-retained once qty is declared again = %v, want the record moved\n%s", err, out)
+	}
+	repaired := pt.stored(t, row)
+	if v, queued := pt.dirtyVersion(t, row); repaired.qty == nil || *repaired.qty != 7 || repaired.version <= retired.version || !queued || v != repaired.version {
+		t.Fatalf("after the repair the row stores %+v (queued %t at %d), want qty 7 at a later version and the row queued at it", repaired, queued, v)
+	}
 	em = pt.manager(t)
 	if got := getOrder(t, em, row); fmt.Sprint(got["qty"]) != "7" {
 		t.Fatalf("after the repair the row reads %v, want qty 7", got)

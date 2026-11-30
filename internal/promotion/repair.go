@@ -33,12 +33,16 @@ type RepairOptions struct {
 
 // BoundTargets answers every attribute gen binds to a main column, retired
 // ones included: a retired attribute keeps its column and its records, and
-// declaring it again reads the column.
+// declaring it again reads the column. A retired one is judged and listed,
+// and its records may be deleted, but no value is moved into its column
+// (internal.RetainedTarget.Retired).
 func BoundTargets(gen schemaledger.Generation) []internal.RetainedTarget {
 	var targets []internal.RetainedTarget
 	for _, e := range gen.Entries {
 		if e.Column != "" {
-			targets = append(targets, TargetOf(e))
+			target := TargetOf(e)
+			target.Retired = e.Retired
+			targets = append(targets, target)
 		}
 	}
 	return targets

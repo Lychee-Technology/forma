@@ -38,6 +38,10 @@ func (r *startedRegistry) LoadedGeneration(id int16) (int64, bool) {
 	return r.tracker.LoadedGeneration(id)
 }
 
+func (r *startedRegistry) OmittedAttributes(id int16) []string {
+	return r.tracker.OmittedAttributes(id)
+}
+
 func (r *startedRegistry) ActiveGeneration(ctx context.Context, id int16) (int64, bool, error) {
 	n, ok, err := r.tracker.ActiveGeneration(ctx, id)
 	r.once.Do(func() { r.err = r.onStarted(ctx) })

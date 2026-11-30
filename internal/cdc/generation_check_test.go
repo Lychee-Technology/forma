@@ -17,7 +17,8 @@ import (
 // schema 7; apply moves the active generation, as apply-schema would.
 type trackingRegistry struct {
 	forma.SchemaRegistry
-	active int64
+	active  int64
+	omitted []string
 }
 
 func (r *trackingRegistry) GetSchemaAttributeCacheByID(int16) (string, forma.SchemaAttributeCache, error) {
@@ -31,6 +32,8 @@ func (r *trackingRegistry) LoadedGeneration(schemaID int16) (int64, bool) { retu
 func (r *trackingRegistry) ActiveGeneration(context.Context, int16) (int64, bool, error) {
 	return r.active, true, nil
 }
+
+func (r *trackingRegistry) OmittedAttributes(int16) []string { return r.omitted }
 
 func (r *trackingRegistry) apply() { r.active++ }
 
@@ -99,4 +102,26 @@ func TestARegistryThatTracksNoGenerationIsFencedByTheWriterFloor(t *testing.T) {
 	require.ErrorIs(t, err, ErrGenerationUnverifiable, "a schema the registry table does not register")
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestARunRefusesAGatedDeclarationThatOmitsAnActiveAttribute (R2-F1 of
+// #742's round 2): a registry the gate admitted on the active generation
+// whose declaration lacks an attribute that generation holds active, such
+// as one loaded from before the attribute was added and then promoted,
+// starts no run: init and flush refuse the schema before any side effect.
+func TestARunRefusesAGatedDeclarationThatOmitsAnActiveAttribute(t *testing.T) {
+	ctx := context.Background()
+	registry := &trackingRegistry{active: 1, omitted: []string{"attribute qty (id 2, integer in main column integer_01) is active in generation 1 and not declared"}}
+	fence := newGenerationFence(nil, CDCConfig{}, registry)
+	_, err := resolveRunAttrCache(ctx, fence, registry, 7)
+	require.ErrorIs(t, err, ErrDeclarationIncomplete)
+	require.ErrorContains(t, err, "qty")
+
+	runCtx := &initRunContext{schemaRegistry: registry, logger: zap.NewNop()}
+	_, err = processInitSchemas(ctx, runCtx, []int64{7})
+	require.ErrorIs(t, err, ErrDeclarationIncomplete)
+	flushCtx := &schemaFlushContext{schemaRegistry: registry, logger: zap.NewNop(),
+		processSchemaFn: func(context.Context, int16) error { return errors.New("must not run") }}
+	_, err = flushCtx.processSchemas(ctx, []int64{7})
+	require.ErrorIs(t, err, ErrDeclarationIncomplete)
 }

@@ -65,6 +65,8 @@ func (r stubSchemaRegistry) ActiveGeneration(context.Context, int16) (int64, boo
 	return 1, true, nil
 }
 
+func (r stubSchemaRegistry) OmittedAttributes(int16) []string { return nil }
+
 // testAttrCache is a minimal populated cache (one column-bound text attr, one
 // EAV bool attr) shared by tests that need a resolvable schema.
 func testAttrCache() forma.SchemaAttributeCache {

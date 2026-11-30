@@ -22,6 +22,11 @@ import (
 // admitted (factory.NewFileSchemaRegistryContext).
 var ErrGenerationUnverifiable = errors.New("the CDC run cannot verify the generation its schema registry loaded")
 
+// ErrDeclarationIncomplete refuses a schema whose gated registry loaded a
+// declaration that omits an attribute the schema's active generation holds
+// active (schemaledger.RequireExportable, #742).
+var ErrDeclarationIncomplete = schemaledger.ErrDeclarationIncomplete
+
 // sqlstateUndefinedColumn is PostgreSQL's undefined_column, which a
 // registry the promotion fence's DDL has not reached answers.
 const sqlstateUndefinedColumn = "42703"
@@ -31,9 +36,13 @@ const sqlstateUndefinedColumn = "42703"
 // after each object's export, before the object is staged:
 //
 //   - a registry the generation gate admitted (schemaledger.Tracker) must
-//     still be on the schema's active generation (#733). The gate admitted
-//     it on that generation, and a promotion is a new generation, so this
-//     covers every promotion too;
+//     still be on the schema's active generation (#733), and its
+//     declaration must hold every attribute that generation holds active
+//     (schemaledger.RequireExportable, #742). The generation alone proves
+//     neither: the gate admits a declaration older than an addition, a
+//     re-declaration or a promotion on the generation it is contained in,
+//     and a flush through it would publish a row written since without the
+//     attribute and mark it flushed;
 //   - any other registry knows no generation, so it may export a schema
 //     only while no EAV-to-bound promotion has ever bound an attribute of
 //     it, and none is backfilling it: the schema's writer floor and freeze,
@@ -58,7 +67,7 @@ func newGenerationFence(db *sql.DB, cfg CDCConfig, registry any) generationFence
 
 func (f generationFence) require(ctx context.Context, schemaID int16) error {
 	if _, tracked := f.registry.(schemaledger.Tracker); tracked {
-		return schemaledger.RequireUnchanged(ctx, f.registry, schemaID)
+		return schemaledger.RequireExportable(ctx, f.registry, schemaID)
 	}
 	if f.table == "" {
 		return fmt.Errorf("schema %d: the run's schema registry tracks no generation and CDCConfig.SchemaRegistryTable is empty, "+

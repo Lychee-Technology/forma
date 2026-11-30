@@ -254,7 +254,9 @@ repair-retained
 判断某个 schema 在其 active generation 已绑定主表列的属性（含 retired）名下仍留在 `eav_data` 中的记录（#742）。整行读取只在列持有该记录自身图像时忽略这类记录，
 在列为 NULL、属性是系统列别名、或列值与记录不同（或无法比较）时拒绝读取该行，更新也一样被拒绝，因此：
 
-- 列为 NULL 的记录：无损移入该列，行版本前进、唯一键条目同步，并写入 `change_log` 等待下一次 flush（#742 之前的版本记录绑定时没有回填）；
+- 列为 NULL 的记录：无损移入该列，行版本前进、唯一键条目同步，并写入 `change_log` 等待下一次 flush（#742 之前的版本记录绑定时没有回填）。
+  属性为 retired 时只列出、不移动：retired 属性不被任何 flush 导出，入队的行会在不含该值的情况下发布，而重新声明属性是普通 apply，
+  不会重新发布，列值将与干净的 parquet 副本不一致。先用 `apply-schema` 重新声明该属性（此后该行被拒绝读取），再运行本工具；
 - 列已持有其值的记录：计数；加 `--delete-mirrored` 时删除。只有当所有进程都运行绑定该属性的声明后才使用该参数，旧声明的进程仍读取这些记录；
 - 与列值不同、或无法与列值比较的记录（冲突）：列出并保留，列值不会被覆盖，该行的读取和更新都被拒绝，因此任何更新都不会删除这条记录。
   由操作者显式决定：`--keep-column` 删除记录（值丢失），`--keep-record` 把记录的值写入列、行版本前进并写入 `change_log`。两者互斥；
@@ -368,6 +370,11 @@ schema 没有发布记录时两者都拒绝（记录由 `init-db` 在注册或�
 
 `cdc-init` 选项：`-schema-registry-table`/`-schema-dir`（必填）、`-schema-id`、`-batch-size`、`-target-file-size-mb`、
 `-max-batch-size`、`-estimated-row-bytes`。每个 base 文件是一个导出快照，行数由这些选项决定。
+
+声明必须持有该 schema active generation 的每个 active 属性（#742）。generation 门禁允许缺少新增属性、或把重新声明的属性
+仍记为 retired 的旧声明启动，并把它标为当前 generation；经这样的声明 flush 会在不含这些属性的情况下发布行并标记为已刷新。
+因此两者在首次导出前、以及暂存每个对象前拒绝这样的 schema（`ErrDeclarationIncomplete`），条目保持未刷新，
+直到运行在已记录声明上的 flush 导出它们。`apply-schema` 或 `apply-promotion` 之后请把 CDC 滚动到新的 `SCHEMA_DIR`。
 
 发布 `COMMIT` 无应答且写入方无法判定结果时，工具会用新的上下文再结算一次（`Settle` / `ResumeInit`）。仍无法判定时，
 错误给出所暂存的代际、token 与 manifest 键，并说明遗留状态：flush 的标记随其发布一起提交，条目按 `change_log`

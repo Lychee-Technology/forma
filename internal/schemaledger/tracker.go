@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrGenerationChanged reports a schema whose active generation moved while
@@ -17,6 +18,43 @@ type Tracker interface {
 	LoadedGeneration(schemaID int16) (int64, bool)
 	// ActiveGeneration reads schemaID's active generation again.
 	ActiveGeneration(ctx context.Context, schemaID int16) (int64, bool, error)
+	// OmittedAttributes names each attribute the generation schemaID
+	// started on holds active that the loaded declaration does not hold
+	// active (Omitted), as the gate found it.
+	OmittedAttributes(schemaID int16) []string
+}
+
+// ErrDeclarationIncomplete refuses an export through a declaration that
+// does not hold every attribute its schema's active generation holds active
+// (Omitted, #742). The generation it runs on is no proof that it carries
+// the attribute: the gate admits a declaration older than an addition, a
+// re-declaration or a promotion, and labels it with the generation it is
+// contained in.
+var ErrDeclarationIncomplete = errors.New("the declaration does not hold every active attribute of its generation")
+
+// RequireExportable is RequireUnchanged, and refuses, with
+// ErrDeclarationIncomplete, a registry whose declaration of schemaID omits
+// an attribute the generation it started on holds active. cdc-flush and
+// cdc-init call it before a run's first export of the schema and before
+// each export is staged: a flush through such a declaration would publish
+// each row without the attribute and mark it flushed. The generation is the
+// one RequireUnchanged has just found still active, and a generation's
+// entries never change, so what the gate found is still what it holds. A
+// registry that is not a Tracker is checked by the caller.
+func RequireExportable(ctx context.Context, registry any, schemaID int16) error {
+	if err := RequireUnchanged(ctx, registry, schemaID); err != nil {
+		return err
+	}
+	tracker, ok := registry.(Tracker)
+	if !ok {
+		return nil
+	}
+	if omitted := tracker.OmittedAttributes(schemaID); len(omitted) > 0 {
+		return fmt.Errorf("schema id %d: %s; a flush through this declaration would publish its rows without them and mark "+
+			"them flushed. Run the CDC process on the declaration apply-schema or apply-promotion recorded: %w",
+			schemaID, strings.Join(omitted, "; "), ErrDeclarationIncomplete)
+	}
+	return nil
 }
 
 // RequireUnchanged answers ErrGenerationChanged when schemaID's active

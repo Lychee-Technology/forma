@@ -16,6 +16,10 @@ import (
 type trackedRegistry struct {
 	*fileSchemaRegistry
 	generations map[int16]int64
+	// omitted is what each schema's declaration lacks of the active
+	// attributes of the generation it started on (schemaledger.Omitted):
+	// cdc-flush and cdc-init export nothing of such a schema.
+	omitted map[int16][]string
 	// hashes is the content hash of each schema's declaration as loaded,
 	// over the bytes the registry parsed (schemaledger.ContentHash).
 	hashes map[int16]string
@@ -25,7 +29,7 @@ type trackedRegistry struct {
 // is the schema's active generation: a file edit or a restart cannot
 // activate a declaration apply-schema did not record.
 func gateRegistry(ctx context.Context, r *fileSchemaRegistry, decls []schemaledger.Declaration) (forma.SchemaRegistry, error) {
-	loaded, err := schemaledger.Gate(ctx, r.pool, r.schemaTable, decls)
+	admitted, err := schemaledger.Admit(ctx, r.pool, r.schemaTable, decls)
 	if err != nil {
 		return nil, fmt.Errorf("schema directory %s: %w", r.schemaDir, err)
 	}
@@ -33,7 +37,17 @@ func gateRegistry(ctx context.Context, r *fileSchemaRegistry, decls []schemaledg
 	for _, decl := range decls {
 		hashes[decl.SchemaID] = decl.Hash
 	}
-	return &trackedRegistry{fileSchemaRegistry: r, generations: loaded, hashes: hashes}, nil
+	loaded := make(map[int16]int64, len(admitted))
+	omitted := make(map[int16][]string, len(admitted))
+	for id, a := range admitted {
+		loaded[id], omitted[id] = a.Generation, a.Omitted
+	}
+	return &trackedRegistry{fileSchemaRegistry: r, generations: loaded, omitted: omitted, hashes: hashes}, nil
+}
+
+// OmittedAttributes implements schemaledger.Tracker.
+func (r *trackedRegistry) OmittedAttributes(schemaID int16) []string {
+	return r.omitted[schemaID]
 }
 
 // LoadedContentHash answers the content hash of the declaration the
