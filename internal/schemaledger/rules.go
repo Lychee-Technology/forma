@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lychee-technology/forma"
+	"github.com/lychee-technology/forma/internal/model"
 )
 
 // Verdict is how the D2 type rules judge one attribute's change.
@@ -19,6 +20,11 @@ const (
 	AllowedWithWarning
 	// Refused: the change needs a migration (#730), or is not ruled.
 	Refused
+	// NeedsBackfill: an EAV-to-bound promotion (#742). The attribute's
+	// stored values are in eav_data and the binding reads the main column
+	// alone, so apply-schema refuses it; apply-promotion backfills the
+	// column and records the generation itself.
+	NeedsBackfill
 )
 
 // Change is one attribute's judged change from the active generation.
@@ -39,6 +45,9 @@ type Change struct {
 //   - a binding change under the same type is allowed (D2 item 4), and
 //     which main column it may take is judged for the whole generation by
 //     the ownership rule (ownership.go);
+//   - binding an EAV-only attribute to a main column is the one binding
+//     change that moves stored values (#742): it is NeedsBackfill, or
+//     refused outright where no backfill exists (promotion);
 //   - a type change together with a binding change is refused: each is
 //     judged in its own apply;
 //   - an items_type change is refused, since it is not ruled;
@@ -52,6 +61,8 @@ func Judge(old, next Entry) Change {
 			"A rename is a removal plus an addition under a new id", old.AttrID, old.Name, next.Name)
 	case old.sameType(next) && old.sameBinding(next):
 		return c
+	case old.sameType(next) && old.Column == "":
+		return promotion(c)
 	case old.sameType(next):
 		c.Verdict = Allowed
 		return c
@@ -63,6 +74,36 @@ func Judge(old, next Entry) Change {
 			"converting stored elements is an explicit migration (#730)", old.ItemsType, next.ItemsType)
 	}
 	return typeChange(c)
+}
+
+// promotion judges binding an EAV-only attribute to a main column under an
+// unchanged type. Its values are eav_data records, and every route reads a
+// bound attribute from its column alone, so the binding is never recorded
+// before the column holds them:
+//
+//   - a system column holds the store's own value and no write reaches it,
+//     so the records could never be moved there;
+//   - a retired attribute's records were left out of every flush while it
+//     was retired, and declaring it again is its own change, so it is
+//     declared again EAV-only first. Its retired history is not lost then:
+//     apply-promotion reads it from the ledger (EverRetired) and republishes
+//     the rows that hold the attribute;
+//   - any other promotion needs the backfill.
+func promotion(c Change) Change {
+	switch {
+	case model.IsSystemColumn(string(c.New.Column)):
+		return c.refuse("%s is EAV-only and %s is a system column, which holds the store's own value: the attribute's "+
+			"stored eav_data values could not be moved there and would be hidden behind it. Leave the attribute EAV-only, "+
+			"or declare the alias as a new attribute", c.Old.Name, c.New.Column)
+	case c.Old.Retired || c.New.Retired:
+		return c.refuse("%s is recorded retired and EAV-only; a retired attribute is not bound to a main column. "+
+			"Declare it again EAV-only with apply-schema first, then promote it with apply-promotion", c.Old.Name)
+	}
+	c.Verdict = NeedsBackfill
+	c.Reason = fmt.Sprintf("binding EAV-only %s to main column %s is an EAV-to-bound promotion: its stored values are in eav_data, "+
+		"and the binding reads the column alone. Run apply-promotion, which backfills the column and records the generation (#742)",
+		c.New.Name, c.New.Column)
+	return c
 }
 
 // typeChange judges a valueType change under an unchanged binding.

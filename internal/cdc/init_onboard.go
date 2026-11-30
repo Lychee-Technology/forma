@@ -44,7 +44,7 @@ func initSchema(ctx context.Context, runCtx *initRunContext, schemaID int16) (Sc
 	}
 	exporter := &baseExporter{
 		duck: runCtx.duck, store: runCtx.store, cfg: runCtx.cfg,
-		registry: runCtx.schemaRegistry, attrCache: attrCache, logger: runCtx.logger,
+		fence: newGenerationFence(runCtx.db, runCtx.cfg, runCtx.schemaRegistry), attrCache: attrCache, logger: runCtx.logger,
 	}
 	rep, err := writer.Init(ctx, schemaID, rec.Epoch, exporter)
 	rep, err = resumeInit(ctx, runCtx, writer, rep, err)

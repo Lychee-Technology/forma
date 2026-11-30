@@ -73,7 +73,7 @@ func (c *schemaFlushContext) flushUnderLock(ctx context.Context, schemaID int16)
 func (c *schemaFlushContext) publishFlush(ctx context.Context, rec publication.Record) error {
 	stager := &deltaStager{
 		duck: c.duck, db: c.db, store: c.store, cfg: c.cfg,
-		registry: c.schemaRegistry, attrCache: c.attrCaches[rec.SchemaID], logger: c.logger,
+		fence: newGenerationFence(c.db, c.cfg, c.schemaRegistry), attrCache: c.attrCaches[rec.SchemaID], logger: c.logger,
 	}
 	rep, err := c.writer.Flush(ctx, rec.SchemaID, rec.Epoch, stager)
 	rep, err = c.settleFlush(ctx, rep, err)

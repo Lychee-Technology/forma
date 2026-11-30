@@ -212,6 +212,11 @@ It validates:
   NULL in `--entity-main-table` (`#404`, `#857`). Any other image fails as
   `bool_text images the OLTP read refuses`; see
   [bool_text images the read refuses](#bool_text-images-the-read-refuses-404-857)
+- no column-bound attribute keeps an `eav_data` record its main column does
+  not hold (`#742`). Every route reads a bound attribute from its column
+  alone, so such a record is a value no route answers; see
+  [Records kept from before an EAV-to-bound promotion](#records-kept-from-before-an-eav-to-bound-promotion-742).
+  A record its column already holds is reported as informational
 
 Use both checks before upgrading. The SQL script gives quick database facts; the Go validator gives the final runtime-compatible answer.
 
@@ -827,7 +832,10 @@ order.
    generation records the new `attributeID`, the data-plane gate
    (`schemaledger.Contained`) refuses to start a process that declares it.
    Processes still on the previous `SCHEMA_DIR` keep running while you roll,
-   because lacking an attribute the active generation holds is allowed. A
+   because lacking an attribute the active generation holds is allowed,
+   except a CDC run on a build with #742: it refuses the schema
+   (`ErrDeclarationIncomplete`) until it is rolled, since it would publish
+   rows without the new attribute, and the rows stay queued meanwhile. A
    deployment without the ledger has no `apply-schema`: roll the new
    `SCHEMA_DIR` directly.
 3. Copy each row's value across with an application-level backfill (read
@@ -936,10 +944,10 @@ one is not grandfathered; fix the attributes file before deploying:
 - redeclare the attribute `bigint` or `numeric` and run `apply-schema`: a
   widening under the same binding, which the ledger allows
   ([schema evolution](schema-evolution.md)), and which needs no data change.
-  The alias reads the system column's stamp, which the wider type admits. The
-  attribute may also keep `eav_data` rows from before an EAV-to-bound
-  promotion, which the whole-row read still decodes under the declared type;
-  every value the narrower type admitted, the wider one admits too; or
+  The alias reads the system column's stamp, which the wider type admits. An
+  `eav_data` record the attribute keeps from before it was bound to the
+  system column is reported separately
+  ([Records kept from before an EAV-to-bound promotion](#records-kept-from-before-an-eav-to-bound-promotion-742)); or
 - if the attribute was meant to hold values of its own, add a new attribute
   bound to a `smallint_*`, `integer_*`, `bigint_*` or `double_*` column, or
   left in EAV. Moving the binding and the type in one apply is refused.
@@ -1155,8 +1163,10 @@ it. The census lists every such row, one line per stored element
   converted the value (`4294967296` read as `-2147483648` on amd64, `1001.5` as
   `1001`), and an unrelated update wrote the converted value back. The census
   covers the `eav_data` rows a column-bound `smallint`/`integer` kept from
-  before an EAV-to-bound promotion too, because the whole-row read still
-  decodes them; their lines name no column.
+  before an EAV-to-bound promotion too; their lines name no column. No read
+  decodes such a row since `#742`, but it has no lossless image in the
+  column, so `repair-retained` lists it instead of moving it
+  ([Records kept from before an EAV-to-bound promotion](#records-kept-from-before-an-eav-to-bound-promotion-742)).
 - **bigint out of contract.** A `bigint` value past ±2^53 or with
   a fraction. One past 2^53 was rounded on the write, so no route can recover
   the caller's value; every route reads the rounded image. One past int64 or
@@ -1294,6 +1304,49 @@ is flushed or repaired. The two routes answer differently for a
 flushed row on purpose, until `#621` or a later decision unifies them. Repair the row by rewriting the
 attribute through the API, choosing the value yourself. See
 [Schema Evolution and Declared Types](./schema-evolution.md#d1-invalid-legacy-integer-images-on-oltp-reads-708).
+
+### Records kept from before an EAV-to-bound promotion (`#742`)
+
+An attribute bound to a main column is read from that column alone, on every
+route. An `eav_data` record under its id was written while the attribute was
+EAV-only. `apply-promotion` fills the column from such records before it
+records the binding and keeps them, so after a promotion every one of them is
+mirrored by its column. A release before `#742` recorded the binding without
+a backfill, and its whole-row read answered the record while its CDC export
+and its filters read the column
+([Schema Evolution](./schema-evolution.md#eav-to-bound-promotion-742)).
+
+The validator judges each such record as `repair-retained` does and reports
+two categories. A record the column does not hold is a failure, by row:
+
+```text
+- eav_data records kept from before an EAV-to-bound promotion that the attribute's main column does not hold, in eav_data_dev:
+  schema=orders schema_id=100 attribute=qty row_id=… : main column integer_01 is NULL and the record holds 7
+- eav_data records kept from before an EAV-to-bound promotion that the attribute's main column does not hold, in eav_data_dev:
+  schema=orders schema_id=100 attribute=qty row_id=… : main column integer_01 holds 5 and the record holds 9; every route refuses the row until --keep-column deletes the record or --keep-record moves its value into the column
+```
+
+| the line says | what each tier answers | repair |
+|---|---|---|
+| the column is NULL and the record holds a value | the OLTP read refuses the row, and so does every update of it; a parquet copy holds NULL | `repair-retained` moves the record into the column and queues the row for the next flush |
+| the column holds one value and the record another | the OLTP read refuses the row, and so does every update of it, so no update deletes the record; a parquet copy holds the column's value | decide which is right: `repair-retained --keep-column` deletes the record, `repair-retained --keep-record` moves its value into the column and queues the row |
+| the record has no lossless image (for example a fraction under `integer`) | the OLTP read refuses the row, and so does every update of it | behind a NULL column, correct the record by hand; beside a column that holds a value, `repair-retained --keep-column` deletes it |
+| the attribute aliases a system column | the OLTP read refuses the row | declare the attribute EAV-only again with `apply-schema` to read the record, or delete it with `repair-retained --discard-aliased` |
+
+A record the column already holds is informational, one line a schema:
+
+```text
+informational (not a failure):
+- eav_data records kept from before an EAV-to-bound promotion that the attribute's main column already holds, in eav_data_dev:
+  schema=orders schema_id=100 records=2; repair-retained --delete-mirrored removes them once every process runs the binding
+```
+
+A process still on a declaration from before the binding reads these
+records, so delete them only after the data plane has rolled.
+
+The validator lists at most 50 records of each kind a schema and counts the
+rest; `repair-retained --dry-run` reports a schema's totals. It reads
+`--entity-main-table` and `--eav-table` and writes nothing.
 
 ### Date images the read path refuses (`#592`)
 

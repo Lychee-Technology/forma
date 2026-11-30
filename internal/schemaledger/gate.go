@@ -50,6 +50,42 @@ func Contained(decl Declaration, active Generation) []string {
 	return problems
 }
 
+// Omitted names each attribute active holds active that decl does not:
+// one it lacks, or holds retired. Contained has already judged every
+// attribute decl does hold, so a declaration Contained admits and Omitted
+// finds nothing in holds exactly the active attributes of active, each with
+// its recorded type and storage.
+//
+// A writer may run on such a declaration: it writes nothing of the
+// attribute, and every value the attribute has stays where the active
+// generation stores it. An exporter may not (#742): a flush through it
+// publishes each row it exports without the attribute and marks the row
+// flushed, so the copy lacks a value OLTP still answers, whether the
+// attribute is new, declared again after a retirement, or bound by an
+// EAV-to-bound promotion and written to its column since.
+func Omitted(decl Declaration, active Generation) []string {
+	declared := make(map[int16]Entry, len(decl.Entries))
+	for _, e := range decl.Entries {
+		declared[e.AttrID] = e
+	}
+	var omitted []string
+	for _, e := range active.Entries {
+		if e.Retired {
+			continue
+		}
+		d, ok := declared[e.AttrID]
+		switch {
+		case !ok:
+			omitted = append(omitted, fmt.Sprintf("attribute %s (id %d, %s) is active in generation %d and not declared",
+				e.Name, e.AttrID, e.describe(), active.Number))
+		case d.Retired:
+			omitted = append(omitted, fmt.Sprintf("attribute %s (id %d, %s) is active in generation %d and declared retired",
+				e.Name, e.AttrID, e.describe(), active.Number))
+		}
+	}
+	return omitted
+}
+
 // Gate checks each declaration a data-plane process loaded against its
 // schema's active generation, read for every schema in one query, and
 // answers the generation each schema runs on. It refuses, naming every
@@ -62,6 +98,31 @@ func Contained(decl Declaration, active Generation) []string {
 // it lacks may be the other one, and nor can the active generation, since
 // the other one may have left the column in an earlier generation.
 func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]int64, error) {
+	admitted, err := Admit(ctx, q, registry, decls)
+	if err != nil {
+		return nil, err
+	}
+	loaded := make(map[int16]int64, len(admitted))
+	for id, a := range admitted {
+		loaded[id] = a.Generation
+	}
+	return loaded, nil
+}
+
+// Admission is what the gate admitted a schema's declaration on.
+type Admission struct {
+	// Generation is the active generation the declaration runs on.
+	Generation int64
+	// Omitted names each attribute Generation holds active that the
+	// declaration does not hold active (Omitted). Gate admits such a
+	// declaration, a process older than an addition or a re-declaration;
+	// an exporter refuses it (#742).
+	Omitted []string
+}
+
+// Admit is Gate, answering with each admitted schema what its declaration
+// omits of the generation it runs on.
+func Admit(ctx context.Context, q Querier, registry string, decls []Declaration) (map[int16]Admission, error) {
 	active, err := readAllActive(ctx, q, registry)
 	if err != nil {
 		return nil, err
@@ -70,7 +131,7 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 	if err != nil {
 		return nil, err
 	}
-	loaded := make(map[int16]int64, len(decls))
+	loaded := make(map[int16]Admission, len(decls))
 	var refusals, conflicts []string
 	for _, decl := range sortedDeclarations(decls) {
 		gen, ok := active[decl.SchemaID]
@@ -91,7 +152,7 @@ func Gate(ctx context.Context, q Querier, registry string, decls []Declaration) 
 				"; deploy the declaration apply-schema recorded, or apply this one first")
 		}
 		if len(shared) == 0 && len(problems) == 0 {
-			loaded[decl.SchemaID] = gen.Number
+			loaded[decl.SchemaID] = Admission{Generation: gen.Number, Omitted: Omitted(decl, gen)}
 		}
 	}
 	if err := gateError(refusals, conflicts); err != nil {

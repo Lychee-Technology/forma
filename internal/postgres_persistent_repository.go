@@ -41,6 +41,9 @@ type DBPersistentRecordRepository struct {
 	// locks is the database engine's per-row write lock (#633): advisory
 	// locks on PostgreSQL, the default, and guard rows on Aurora DSQL.
 	locks rowLocking
+	// fence is the promotion fence every write checks (#742), nil for a
+	// repository built without WithWriteFence.
+	fence *writeFence
 }
 
 // RepoOption customizes optional repository collaborators.
@@ -80,6 +83,9 @@ func NewDBPersistentRecordRepository(pool persistentRecordPool, metadataCache *s
 	}
 	for _, opt := range opts {
 		opt(r)
+	}
+	if r.fence != nil {
+		r.locks = fenceLocking(r.locks, r.fence)
 	}
 	return r
 }

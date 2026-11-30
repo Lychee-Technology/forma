@@ -75,6 +75,8 @@ func toolCommands() []toolCommand {
 		{name: "init-db", run: runInitDB},
 		{name: "drop-schema", run: runDropSchema},
 		{name: "apply-schema", run: runApplySchema},
+		{name: "apply-promotion", run: runApplyPromotion},
+		{name: "repair-retained", run: runRepairRetained},
 		{name: "baseline-schema", run: runBaselineSchema},
 		{name: "migrate-rfc3339", run: runMigrateRFC3339},
 		{name: "build-unique-keys", run: runBuildUniqueKeys},
@@ -96,6 +98,8 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  init-db               Create PostgreSQL tables and indexes for Forma")
 	fmt.Fprintln(out, "  drop-schema           Retire a schema: drop its registration and publication record, then purge its rows")
 	fmt.Fprintln(out, "  apply-schema          Record edited schema declarations as new generations when the type rules allow them")
+	fmt.Fprintln(out, "  apply-promotion       Bind EAV-only attributes to main columns: freeze the schema, backfill the columns, record the generation")
+	fmt.Fprintln(out, "  repair-retained       Move or delete eav_data records kept under attributes already bound to a main column")
 	fmt.Fprintln(out, "  baseline-schema       Audit stored data and record the first generation of schemas that have none (upgrade step)")
 	fmt.Fprintln(out, "  migrate-rfc3339       Rewrite the whole-second images of the retired iso8601 encoding (stop every writer first)")
 	fmt.Fprintln(out, "  build-unique-keys     Build a schema's unique keys from its live rows (stop every writer first)")

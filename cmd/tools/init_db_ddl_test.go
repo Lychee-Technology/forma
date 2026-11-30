@@ -181,6 +181,9 @@ func wantUniqueKeyTableDDL() []string {
 func wantLedgerDDL() []string {
 	return []string{
 		`ALTER TABLE "schema_registry" ADD COLUMN IF NOT EXISTS active_generation BIGINT`,
+		`ALTER TABLE "schema_registry" ADD COLUMN IF NOT EXISTS frozen_at BIGINT`,
+		`ALTER TABLE "schema_registry" ADD COLUMN IF NOT EXISTS freeze_seq BIGINT`,
+		`ALTER TABLE "schema_registry" ADD COLUMN IF NOT EXISTS writer_floor BIGINT`,
 		`CREATE TABLE IF NOT EXISTS "schema_registry_generation" (
 		schema_id    SMALLINT NOT NULL,
 		generation   BIGINT   NOT NULL,

@@ -2,8 +2,8 @@
 
 This page records the owner's decisions on what a declared `valueType` means
 for stored data, and what Forma does when a declaration changes. It is the
-canonical record for D1 (#708) and D2 (#710). Other pages link here rather than
-repeating it.
+canonical record for D1 (#708), D2 (#710) and the lossless EAV-to-bound
+promotion (#742). Other pages link here rather than repeating it.
 
 Every statement below is marked as one of:
 
@@ -147,10 +147,13 @@ measured on PostgreSQL: `value_numeric` `4294967296` became `-2147483648` (on
 amd64), and `1001.5` became `1001`.
 
 **Policy.** D1 holds `eav_data` to the declared type too: an EAV-only
-`smallint` or `integer`, every element of a list of either, and an `eav_data`
-record a column-bound attribute kept from before an EAV-to-bound promotion,
-which the whole-row read still decodes. The refusal, the update behavior and
-the repair are the ones above.
+`smallint` or `integer` and every element of a list of either. The refusal,
+the update behavior and the repair are the ones above. An `eav_data` record a
+column-bound attribute kept from before its promotion is no longer decoded as
+the attribute's value (#742): the column alone is. Such a record is still
+held to the declared type where it matters, since `apply-promotion` and
+`repair-retained` move it into the column only when the EAV-only read admits
+it ([EAV-to-bound promotion](#eav-to-bound-promotion-742)).
 
 A `smallint`/`integer` alias of a system column is judged like any other
 image, and admission keeps the only one that could fail out (#745). An alias of
@@ -288,7 +291,9 @@ footer carries no trace of the change (see the limits below).
 4. Changes that do not alter an existing attribute's type keep working. These
    are the #189 evolutions: adding and removing attributes, renaming them (as a
    remove plus an add), and promoting an EAV-only attribute to a bound column
-   under the same type.
+   under the same type. The promotion is the one of them that moves stored
+   values, so it is recorded only after a backfill
+   ([EAV-to-bound promotion](#eav-to-bound-promotion-742), #742).
 
 The first version of D2 (2026-10-24) let a narrowing activate when the stored
 data happened to fit, such as `numeric → bigint` over only whole values. That
@@ -386,7 +391,10 @@ list is refused; and a binding change alone is allowed, while a type change
 and a binding change in one apply are refused, so that each is judged
 against the storage it actually runs on. A binding change is still refused
 when it binds the attribute to a main column the ledger has recorded for
-another attribute (#741, under [Generations](#generations)).
+another attribute (#741, under [Generations](#generations)), and
+`apply-schema` never records the binding of an EAV-only attribute to a main
+column: `apply-promotion` does, after it has moved the stored values
+([EAV-to-bound promotion](#eav-to-bound-promotion-742), #742).
 
 One binding change also reads stored data (#842): `iso8601` to `rfc3339` on
 the same column is allowed as a binding change, but `apply-schema` refuses it
@@ -499,6 +507,9 @@ start on that release, with the `SCHEMA_DIR` the deployment runs today:
 
    ```sql
    ALTER TABLE schema_registry ADD COLUMN IF NOT EXISTS active_generation BIGINT;
+   ALTER TABLE schema_registry ADD COLUMN IF NOT EXISTS frozen_at BIGINT;
+   ALTER TABLE schema_registry ADD COLUMN IF NOT EXISTS freeze_seq BIGINT;
+   ALTER TABLE schema_registry ADD COLUMN IF NOT EXISTS writer_floor BIGINT;
    CREATE TABLE IF NOT EXISTS schema_registry_generation (
        schema_id SMALLINT NOT NULL, generation BIGINT NOT NULL,
        content_hash TEXT NOT NULL, recorded_by TEXT NOT NULL,
@@ -709,9 +720,11 @@ Before #733, fail-closed enforcement needed two things the code did not have:
    - a `bool_text` column value other than `"1"` and `"0"`, and an `rfc3339`
      column value that does not parse as RFC 3339.
 
-   The `eav_data` rules cover a column-bound attribute too. An EAV-to-bound
-   promotion leaves the rows written before it in `eav_data`, and the
-   whole-row read still decodes them under the declared type.
+   The `eav_data` rules cover the records a column-bound attribute kept
+   from before its promotion too. No read decodes such a record any more
+   (#742), but `repair-retained` moves one into its column only when the
+   declared type admits its value, so the baseline still refuses one that
+   does not.
 
    An `rfc3339` column value that parses but is not the canonical image of
    its instant (an offset, a fraction of other than three digits, a
@@ -809,3 +822,283 @@ covering Postgres rows, parquet rewrite, CDC and manifest coordination,
 activation, write isolation and rollback, is a separate capability (#730). D2
 does not depend on it: fail-closed enforcement refuses and keeps the old
 schema.
+
+## EAV-to-bound promotion (#742)
+
+Decided 2026-11-24 (`DEC-EAV-RETAINED`,
+[C3 of #710](https://github.com/Lychee-Technology/forma/issues/710#issuecomment-7136696463)):
+an explicit lossless backfill, neither a permanent fallback to `eav_data` nor
+a deletion.
+
+### Context
+
+Binding an EAV-only attribute to a main column changes where its values are
+read from, and the values written before the binding are `eav_data` records.
+Until #742 `apply-schema` recorded the binding and left those records where
+they were, and the routes disagreed about them. The whole-row read answered
+the record whenever the row had one, even beside a column value. The CDC
+export, the PostgreSQL route's filters and sort keys, and the unique keys
+read the column alone. A row still unflushed when the binding was recorded
+read its value on the OLTP route and NULL from its parquet copy, and a filter
+on the attribute missed a row whose read showed the value.
+
+### Decision
+
+**Policy.** A column-bound attribute's value is its main column, on every
+route. A binding is recorded only once the column holds what `eav_data`
+holds for the attribute on every row, and never while a writer could still
+store the attribute in `eav_data`. A promotion that cannot be completed
+leaves the previous generation active and its data as it was.
+
+**Implemented.**
+
+- **`apply-schema` refuses the binding** and names `apply-promotion`
+  (`schemaledger.Judge`, verdict `NeedsBackfill`). It refuses outright what
+  no backfill exists for: a binding to a system column, which no write
+  reaches, and a retired attribute declared again with a binding, which is
+  declared again EAV-only first. A promotion onto a main column any attribute
+  has held is refused by the ownership rule, including a column the attribute
+  itself held before it became EAV-only: the backfill could not tell the
+  values left there from its own.
+- **`apply-promotion --schema <name>`** records a declaration whose only
+  changes are promotions, in one run:
+  1. *Freeze.* It marks the schema frozen on its registry row. While frozen,
+     every write of the schema is refused and `apply-schema` records nothing
+     for it. Reads are unaffected.
+  2. *Drain.* It waits until no write that began before the freeze can still
+     commit ([the fence](#the-promotion-fence)), counted on Aurora DSQL from
+     a stamp taken after the freeze committed.
+  3. *Backfill.* A page of rows a transaction, it takes each row's write
+     lock, reads the row, and makes each promoted column hold the image of
+     the attribute's record. It writes the image over a NULL or different
+     column and clears a column value the row has no record of. It keeps the
+     records, and changes no row's version and no `change_log` entry: until
+     the binding is recorded nothing reads the column. A row that holds an
+     attribute the ledger once recorded retired is the exception: it is
+     queued for the next flush ([Tiers](#tiers)).
+  4. *Activate.* One statement records the generation, lowers the freeze and
+     makes the new generation the schema's writer floor.
+
+  `--dry-run` reports what a run would move and freezes nothing. `--abort`
+  lowers a freeze a run that died left behind.
+- **The image is lossless by the read's own measure**
+  (`transform.PromotionImage`). The record is decoded by the EAV-only read,
+  so a value that read refuses (#729) has no image. The value is stored by
+  the write funnel's fit check and column store, and the stored image is
+  decoded by the bound read; the two answers must be equal. A record with no
+  image is listed with its row, nothing is recorded, and the freeze is
+  lowered. Repair the value through the API and run again.
+- **The whole-row read ignores a retained record only when the column holds
+  the record's own image, and refuses the row otherwise**
+  (`transform/retained.go`). A record behind a NULL column, under a
+  system-column alias, or beside a column that holds another value (or one
+  it has no image to compare with) is the only copy of its value. It can
+  only come from a binding recorded without a backfill, by a release before
+  #742, or from direct SQL. Answering the column would hide the value and let
+  the next update, which replaces the row's `eav_data` records, delete it, so
+  the read fails with a consistency error naming the row, the attribute, the
+  column and `repair-retained`, and so does an update's merge base.
+- **`repair-retained --schema <name>`** judges the records a schema keeps
+  under the attributes its active generation binds, retired ones included.
+  It moves a record into a NULL column of an active attribute, advances the
+  row's version, brings
+  its unique-key entries in line and queues it for the next flush, because
+  the published copy was exported from the NULL column. It never overwrites
+  a column that holds a value on its own judgement: a record that conflicts
+  with its column is listed and left, and its row stays refused, until the
+  operator settles it with `--keep-column` (delete the record; its value is
+  lost) or `--keep-record` (move its value into the column, advance the
+  version and queue the row). `--delete-mirrored` deletes the records the
+  columns hold; pass it only once every process runs a declaration that
+  binds the attribute. `--discard-aliased` deletes a record under a
+  system-column alias. It exits non-zero while it lists a record. A record
+  under a retired attribute is listed and never moved: no flush exports a
+  retired attribute, so the row it would queue is published without the
+  value, and declaring the attribute again is an ordinary apply that
+  republishes nothing. The column would then answer a value its clean copy
+  lacks. Declare the attribute again first; its row is refused until the
+  repair moves the record, and a flush on that declaration publishes it.
+- **`validate-schema-consistency`** reports each retained record the column
+  does not hold as a failure, by row, and the mirrored ones as one
+  informational line a schema
+  ([migration guide](./schema-consistency-migration.md#records-kept-from-before-an-eav-to-bound-promotion-742)).
+
+### NULL and conflict rules
+
+| a row holds | before the binding is recorded (`apply-promotion`) | once it is active (`repair-retained`, reads) |
+|---|---|---|
+| a record, column NULL | the image is written | the read refuses the row; the repair writes the image and queues the row |
+| a record, column holds its image | nothing to do | the read answers the column; the record is deleted with `--delete-mirrored` |
+| a record, column holds another value | the image overwrites the column | the read and every update refuse the row; the repair lists it and leaves both until `--keep-column` or `--keep-record` |
+| no record, column holds a value | the column is cleared | the column is the value |
+| a record with no lossless image | listed; nothing is recorded | listed and left; the read refuses the row; `--keep-column` deletes it when the column holds a value |
+
+Before the binding is recorded the record wins, because the attribute is
+EAV-only for every process and the only values the column can hold are an
+earlier run's, which a write has since outdated. Once the binding is active
+the column wins by default, because every route already answers it, but a
+record it differs from is never dropped without the operator's choice. An update of a row
+through the API stores the column and deletes the row's retained records in
+the same transaction, and an `Unset` clears both.
+
+### The promotion fence
+
+The freeze and the writer floor are three nullable columns on the schema's
+registry row, beside the active generation: `frozen_at`, `freeze_seq` and
+`writer_floor`. Each control-plane step is one conditional write of that row
+(`schemaledger/fence.go`), which PostgreSQL orders through the row's lock and
+on which Aurora DSQL fails the later of two overlapping commits:
+
+- a run that freezes, or takes over a freeze an earlier run left, gets the
+  next `freeze_seq`, and once that freeze has committed it starts the drain
+  in a second transaction, which stamps `frozen_at` and takes the next
+  `freeze_seq` again. Only that second number is one a page or the
+  activation can name;
+- every backfill page and the activation name that number and commit only
+  while it is the one in force, so a page of a run that was aborted or taken
+  over writes nothing, and a generation is never recorded under a freeze
+  that ended;
+- `apply-schema` moves the pointer only while the schema is not frozen;
+- a repair page commits only while the generation it judged against is
+  active.
+
+Every write transaction checks the row before it locks its first row of the
+schema (`internal.WithWriteFence`, installed by the factory). It is refused
+while the schema is frozen (`schemaledger.ErrWritesFrozen`), and when the
+process loaded a generation older than the writer floor or cannot say which
+generation it loaded (`ErrWriterSuperseded`): such a process stores the
+attribute in `eav_data`. Both are plain errors, a 500 on the HTTP API, and
+nothing is written. The generation is the one the factory's own gate
+admitted, and the factory refuses a caller-supplied registry that stores an
+attribute differently from that gated declaration.
+
+How a freeze excludes a write already in flight depends on the engine:
+
+- **PostgreSQL.** The writer takes a shared transaction advisory lock before
+  it reads the row and keeps it until it ends, and the freeze takes the lock
+  exclusively. A freeze therefore waits for every write that read the schema
+  unfrozen. Every write transaction runs at READ COMMITTED, so the read
+  after the lock sees the freeze.
+- **Aurora DSQL.** DSQL has no locks and a read conflicts with nothing, but
+  it ends every transaction five minutes after it began. A freeze there is
+  in force only once its drain is five and a half minutes old on the
+  database clock: neither a page nor the activation matches the row earlier
+  (`schemaledger.DSQLDrainMillis`). The drain is counted from the start of
+  the transaction that stamped it, which begins only after the freeze
+  committed (`PendingFreeze.StartDrain`). `NOW()` is a transaction's start,
+  so the freeze statement's own time says nothing about when the commit
+  became visible: a writer that began just before a slow commit read the
+  schema unfrozen, and every such writer began before the stamp. A run that
+  takes over a freeze waits a whole drain again, since the freeze it took
+  over may never have been stamped.
+
+### Tiers
+
+A promotion needs no publication step for an attribute that was never
+retired. The backfill changes no value any process reads before the
+activation, and at the activation each column holds the value every
+published copy of its row was exported from: a copy flushed under the
+EAV-only declaration carries the attribute from the EAV pivot under the same
+name, and a row still unflushed is exported from the column after it. A CDC
+run that started before the activation stops before it stages anything it
+read afterwards, as for every new generation ([Decision](#decision-1),
+#733).
+
+An attribute the ledger records retired in any earlier generation is the
+exception (`schemaledger.EverRetired`). A flush while it was retired
+published its rows without it, and declaring it again EAV-only republished
+none of them, so a copy can lack a value the record, and after the backfill
+the column, still holds. The backfill therefore queues every row that holds
+a value record of such an attribute: it advances the row's version and
+upserts its `change_log` entry in the same page. Until the next flush the
+dirty set hides the stale copy and the federated read answers the row from
+PostgreSQL; the flush then publishes it with the value, from the EAV pivot
+before the activation or from the column after it. `apply-promotion`
+reports how many rows it queued, and `--dry-run` how many it would. History
+starts at the schema's baseline, as for the ownership rule.
+
+A CDC run through a caller-supplied registry that tracks no generation
+cannot say which declaration it loaded, so it is fenced by the registry row
+instead (`cdc.ErrGenerationUnverifiable`): it needs
+`Config.SchemaRegistryTable`, and refuses a schema whose writer floor is set
+(a promotion has bound one of its attributes) or that is frozen (a promotion
+is backfilling it), before its first export and again before it stages each
+object. Without the table it refuses every schema. Such a run would
+otherwise export a row written after the promotion from `eav_data`, without
+the promoted value, and mark it flushed. A promoted schema is flushed through
+a registry the generation gate admitted (`factory.NewFileSchemaRegistryContext`,
+which `cdc-flush` and `cdc-init` use).
+
+A run through a registry the gate admitted is checked against the active
+generation's entries as well as its number (`schemaledger.RequireExportable`,
+`cdc.ErrDeclarationIncomplete`). The gate admits a declaration that lacks an
+attribute the active generation holds, or holds it retired, as a process
+older than an addition or a re-declaration, and labels it with the active
+generation, so `RequireUnchanged` alone passes it. A flush through it would
+publish a row written since without the attribute and mark it flushed:
+after a promotion, a write to the promoted column; before one, a write of an
+attribute added or declared again since that declaration. The run refuses
+such a schema before its first export and before staging each object, and
+the rows stay queued until a run on the recorded declaration flushes them.
+Writers are still admitted on such a declaration: they write nothing of the
+attribute.
+
+`repair-retained` does publish: a row whose record sat behind a NULL column
+was exported with NULL, so the repair queues it at a new version. It does so
+only for an active attribute ([Decision](#decision-1)): the flush that
+consumes the queued row exports what its declaration holds, and that
+declaration holds every active attribute.
+
+### Limits
+
+- **A release before #742 is not fenced.** Its processes check no fence.
+  Upgrade first: run `init-db` (on Aurora DSQL, the three `ALTER TABLE`
+  statements under [Upgrading](#upgrading-an-existing-deployment)) and
+  replace every process, and only then promote. A process of an earlier
+  release that is still on a declaration from before a binding can write an
+  `eav_data` record after `repair-retained` judged its row; the read then
+  refuses that row and the validator reports it. Restarting every
+  earlier-release process once before the repair is an operator-attested
+  precondition (owner decision on
+  [PR #952](https://github.com/Lychee-Technology/forma/pull/952#issuecomment-7259989986),
+  2026-11-29); no tool checks it.
+- **A deployment whose registry lacks the fence columns** refuses every
+  write, naming `init-db`, until they are added.
+- **Writes of the schema stop for the length of the backfill**, which reads
+  every row of the schema once. Reads continue.
+- **A unique key over a promoted attribute is built again before the data
+  plane starts.** The key records the storage it was built from
+  ([Unique keys](unique-keys.md), #651), and a promotion changes that storage
+  without touching the key tables. A process on the promoted declaration
+  refuses to start, naming the `build-unique-keys` command, until that
+  command has derived the key from the column. Run it right after the
+  promotion: every writer on the old declaration is already refused.
+- **A process still on the old declaration keeps answering reads** from
+  `eav_data` until it is restarted, so after the first write under the
+  promoted declaration it can answer a stale value. Its writes are refused.
+  Roll the data plane right after the promotion, as after `apply-schema`.
+- **A CDC run through a caller-supplied registry** that tracks no generation
+  can never flush a schema once it is promoted: it is refused rather than
+  trusted ([Tiers](#tiers)). It is still not stopped by an ordinary apply
+  (#733), so before any promotion it can export a schema on a declaration
+  that lacks an attribute added since. `cdc-flush` and `cdc-init` use the
+  gated registry.
+- **CDC rolls with the declaration.** After `apply-schema` or
+  `apply-promotion` adds, declares again or binds an attribute, a CDC run
+  still on the previous `SCHEMA_DIR` refuses the schema
+  (`ErrDeclarationIncomplete`) until it is rolled onto the recorded one. Its
+  rows stay queued and the federated read answers them from PostgreSQL
+  meanwhile.
+- **Aurora DSQL** has run none of this. The fence's statements have no
+  PostgreSQL-only construct besides the advisory lock, which the DSQL engine
+  does not send, and the commit-time conflict the conditional writes rely on
+  there is DSQL's documented behaviour for two transactions that write one
+  row; neither PostgreSQL nor MiniStack reproduces it (#821).
+- **Not covered:** binding a bound attribute to another column, or back to
+  EAV-only, leaves its values in the old column. Both are allowed today, and
+  both are outside #742. Declaring a retired attribute again does not
+  republish the rows flushed while it was retired, so until those rows are
+  written again their copies lack it (#294, #342: retirement is effectively
+  irreversible for flushed rows). A promotion of such an attribute
+  republishes them, and `repair-retained` moves no value under a retired
+  binding, so neither tool adds a row to that set.

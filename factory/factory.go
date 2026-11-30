@@ -147,6 +147,9 @@ func newEntityManagerWithConfigContext(ctx context.Context, config *forma.Config
 	if err != nil {
 		return nil, fmt.Errorf("config.SchemaRegistry rejected: %w", err)
 	}
+	if err := requireGatedStorage(registry, metadataCache); err != nil {
+		return nil, fmt.Errorf("config.SchemaRegistry rejected: %w", err)
+	}
 	zap.S().Info("Using provided SchemaRegistry implementation")
 
 	// Initialize transformer
@@ -171,7 +174,11 @@ func newEntityManagerWithConfigContext(ctx context.Context, config *forma.Config
 	// The repository enforces the unique keys the check above found built,
 	// for as long as it lives (#651).
 	repository, federatedEngine := newRepositoryAndEngine(
-		pool, metadataCache, effectiveConfig, duckClient, reader, engine, internal.WithUniqueKeyCatalog(guards.uniqueKeys))
+		pool, metadataCache, effectiveConfig, duckClient, reader, engine, internal.WithUniqueKeyCatalog(guards.uniqueKeys),
+		// Every write checks the promotion fence under the generation the
+		// gate admitted (#742): the registry was checked against that
+		// declaration above.
+		internal.WithWriteFence(effectiveConfig.Database.TableNames.SchemaRegistry, metadataCache.LoadedGeneration))
 	// The DuckDB client has no owner other than the manager being built:
 	// register it so EntityManager.Close releases it (#302). Guarded on nil
 	// because a typed-nil *DuckDBClient boxed into io.Closer would defeat

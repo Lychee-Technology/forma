@@ -62,7 +62,12 @@ func TestJudgeFollowsTheD2Table(t *testing.T) {
 		{"text to uuid", eav(1, "a", forma.ValueTypeText), eav(1, "a", forma.ValueTypeUUID), Refused, "not a type change"},
 		{"items_type change", list(1, "a", small), list(1, "a", integer), Refused, "items_type"},
 		{"scalar to list", eav(1, "a", forma.ValueTypeText), list(1, "a", forma.ValueTypeText), Refused, "not a type change"},
-		{"EAV to bound, same type", eav(1, "a", integer), bound(1, "a", integer, "integer_1"), Allowed, ""},
+		// An EAV-to-bound promotion moves stored values, so apply-schema
+		// never records it (#742).
+		{"EAV to bound, same type", eav(1, "a", integer), bound(1, "a", integer, "integer_1"), NeedsBackfill, "apply-promotion"},
+		{"EAV to a system column", eav(1, "a", big), bound(1, "a", big, forma.MainColumnCreatedAt), Refused, "system column"},
+		{"retired EAV to bound", retiredEntry(eav(1, "a", integer)), bound(1, "a", integer, "integer_1"), Refused, "EAV-only with apply-schema first"},
+		{"EAV to retired bound", eav(1, "a", integer), retiredEntry(bound(1, "a", integer, "integer_1")), Refused, "retired"},
 		{"bound to EAV, same type", bound(1, "a", big, "bigint_1"), eav(1, "a", big), Allowed, ""},
 		{"encoding change", bound(1, "a", forma.ValueTypeBool, "smallint_1"),
 			Entry{AttrID: 1, Name: "a", ValueType: forma.ValueTypeBool, Column: "smallint_1", Encoding: forma.MainColumnEncodingBoolInt}, Allowed, ""},
@@ -140,4 +145,9 @@ func TestJudgeAllowsTheRFC3339Rename(t *testing.T) {
 	if c.Verdict != Refused {
 		t.Fatalf("a type change with the rename = %s, want refused", c.Verdict)
 	}
+}
+
+func retiredEntry(e Entry) Entry {
+	e.Retired = true
+	return e
 }

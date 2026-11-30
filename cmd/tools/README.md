@@ -19,6 +19,8 @@ Forma Tools CLI
 - `drop-schema`：退役一个 schema：在同一事务里删除其注册行与 generation 账本、把发布记录置为下一个 epoch 的 `DROPPED`，再分批清除其行（#896）。
 - `build-unique-keys`：从 schema 的存活行构建 `x-forma-unique-keys` 声明的唯一键（#651）。须先停止所有写入方。
 - `apply-schema`：按 D2 类型规则把修改后的 schema 声明记录为下一个 generation（#733）。
+- `apply-promotion`：把只含“仅 EAV 属性绑定到主表列”这一类变更的声明记录为下一个 generation：冻结该 schema 的写入、把 `eav_data` 中的值无损回填到列，再记录 generation（#742）。
+- `repair-retained`：处理已绑定主表列的属性在 `eav_data` 中留下的记录：移入 NULL 列、删除列已持有的记录、列出其余记录（#742）。
 - `baseline-schema`：审计已存储的 PostgreSQL 与 parquet 数据，为尚无 generation 的 schema 记录第一个 generation（升级步骤，#733）。
 - `migrate-rfc3339`：把已退役的 `iso8601` 编码存储的整秒图像改写为 `rfc3339` 图像（#842）。须先停止所有写入方。
 - `cdc-flush`：把未刷新的 `change_log` 条目导出为 delta parquet，按 Protocol V2 发布不可变的 manifest 代际，
@@ -213,6 +215,64 @@ generation 上。retired 属性不会被读取、写入、flush 或投影，因�
 - `go run ./cmd/tools apply-schema -schema-dir schemas -dry-run`
 - `go run ./cmd/tools apply-schema -schema-dir schemas`
 
+apply-promotion
+---------------
+`apply-schema` 拒绝把仅 EAV 的属性绑定到主表列（EAV-to-bound promotion，#742）：这些属性已写入的值在 `eav_data` 中，而绑定后各读取路径
+（整行读取、CDC 导出、PostgreSQL 路径的过滤与排序、唯一键）只读主表列。`apply-promotion --schema <name>` 在一次运行里完成该变更，
+且要求声明与 active generation 之间只有这类变更（其他变更先用 `apply-schema` 记录）：
+
+1. **冻结。** 在 schema registry 行上标记冻结。冻结期间该 schema 的写入全部被拒绝，`apply-schema` 不为它记录 generation；读取不受影响。
+2. **排空。** 等到冻结之前开始的写入都不可能再提交：PostgreSQL 上冻结语句本身等待在途写入结束（写入事务持有共享 advisory lock）；
+   Aurora DSQL 上在冻结提交之后另开一个事务记下排空起点，再等它满 5 分 30 秒（DSQL 的事务时限加余量）；起点不早于冻结提交，
+   因此冻结事务本身提交得再慢，提交前读到“未冻结”的写入也都早于起点开始。
+3. **回填。** 每个事务处理一页行：取每行的写锁，读取该行，让每个被提升的列恰好持有该属性 `eav_data` 记录的图像——写入 NULL 或不同的列，
+   清除没有记录对应的列值。记录保留不删，行版本与 `change_log` 不变——唯一的例外是账本中曾记录为 retired 的属性：retired 期间的
+   flush 发布的副本不含该属性，重新声明也不会重新发布，所以持有该属性值记录的行会推进版本并写入 `change_log`（`--change-log-table`），
+   由下一次 flush 带着该值重新发布。
+4. **激活。** 一条语句记录 generation、解除冻结并把新 generation 设为该 schema 的 writer floor。
+
+图像按读取路径自身的标准无损：记录用仅 EAV 的读取解码、用写入路径的适配检查与列存储写入、再用绑定读取解码，两次结果必须相等。
+没有无损图像的记录会连同行 id 列出，此时不记录 generation 并解除冻结：旧 generation 仍为 active，数据保持原样。通过 API 修复该值后重新运行。
+失败或被中断的运行留下的冻结由下一次运行接管，或用 `--abort` 解除；`--dry-run` 只报告将移动的值，不冻结。
+
+激活后，仍加载旧声明（或更早 generation）的进程对该 schema 的每次写入都被拒绝，须像 `apply-schema` 之后一样滚动发布数据面。
+若某个唯一键覆盖了被提升的属性，新声明的进程在 `build-unique-keys` 从列重新构建该键之前拒绝启动（键记录了构建时的存储位置，#651）；
+提升后立即运行启动错误中给出的 `build-unique-keys` 命令。
+通过公开的 `cdc.RunOnce` 使用不跟踪 generation 的自定义 registry 时，须设置 `Config.SchemaRegistryTable`；该 schema 一旦被提升（或正在回填），
+这样的运行会以 `cdc.ErrGenerationUnverifiable` 拒绝它，须改用 generation gate 准入的 registry（`factory.NewFileSchemaRegistryContext`）。
+系统列（`ltbase_*`）不能作为提升目标；retired 的仅 EAV 属性须先用 `apply-schema` 重新声明为仅 EAV 再提升（提升时按上文重新发布）；
+目标列须是没有任何属性用过的主表列（包括该属性自己以前用过的列）。
+
+```bash
+forma-tools apply-promotion --schema-dir ./schemas --schema orders --dry-run
+forma-tools apply-promotion --schema-dir ./schemas --schema orders
+forma-tools apply-promotion --schema orders --abort
+```
+
+repair-retained
+---------------
+判断某个 schema 在其 active generation 已绑定主表列的属性（含 retired）名下仍留在 `eav_data` 中的记录（#742）。整行读取只在列持有该记录自身图像时忽略这类记录，
+在列为 NULL、属性是系统列别名、或列值与记录不同（或无法比较）时拒绝读取该行，更新也一样被拒绝，因此：
+
+- 列为 NULL 的记录：无损移入该列，行版本前进、唯一键条目同步，并写入 `change_log` 等待下一次 flush（#742 之前的版本记录绑定时没有回填）。
+  属性为 retired 时只列出、不移动：retired 属性不被任何 flush 导出，入队的行会在不含该值的情况下发布，而重新声明属性是普通 apply，
+  不会重新发布，列值将与干净的 parquet 副本不一致。先用 `apply-schema` 重新声明该属性（此后该行被拒绝读取），再运行本工具；
+- 列已持有其值的记录：计数；加 `--delete-mirrored` 时删除。只有当所有进程都运行绑定该属性的声明后才使用该参数，旧声明的进程仍读取这些记录；
+- 与列值不同、或无法与列值比较的记录（冲突）：列出并保留，列值不会被覆盖，该行的读取和更新都被拒绝，因此任何更新都不会删除这条记录。
+  由操作者显式决定：`--keep-column` 删除记录（值丢失），`--keep-record` 把记录的值写入列、行版本前进并写入 `change_log`。两者互斥；
+- 列为 NULL 且没有无损图像的记录：列出并保留；
+- 系统列别名下的记录：列出并保留；加 `--discard-aliased` 时删除（值丢失）。
+
+只要列出了记录就以非零状态退出。运行期间写入方无需停止：每页取行的写锁，并且只在所判断的 generation 仍为 active、schema 未冻结时提交。
+`-schema-dir` 须指向数据面运行的声明，工具按它维护唯一键。`--dry-run` 只报告。
+
+```bash
+forma-tools repair-retained --schema-dir ./schemas --schema orders --dry-run
+forma-tools repair-retained --schema-dir ./schemas --schema orders
+forma-tools repair-retained --schema-dir ./schemas --schema orders --delete-mirrored
+forma-tools repair-retained --schema-dir ./schemas --schema orders --keep-record
+```
+
 baseline-schema
 ---------------
 已有部署升级到带 generation 账本的版本前运行一次（#733）：按 OLTP 读取自身的规则审计 PostgreSQL（含 list 元素）：宽度普查（width census）；`numeric` 与 EAV 中的 `bool` 须为有限 float64（拒绝 NaN、无穷大或超出 float64 的值）；EAV 中的 `date`/`datetime` 须为 ±2^53 内的整数毫秒；EAV 中的 `uuid` 须能被 `uuid.Parse` 解析；值不得存放在另一个 `eav_data` 值列中；`bool_text` 列只能是 `"1"`/`"0"`，`rfc3339` 列须能按 RFC 3339 解析；能解析但不是其时刻规范图像的 `rfc3339` 图像逐行报告（附修复类别），但不拒绝基线（#842）。绑定主表列的属性在 EAV 提升为列绑定之前写入的 `eav_data` 行仍会被读取，同样按上述 EAV 规则审计。完整解码每个存活的 parquet 对象并按声明的值域扫描（含 list 元素），
@@ -310,6 +370,11 @@ schema 没有发布记录时两者都拒绝（记录由 `init-db` 在注册或�
 
 `cdc-init` 选项：`-schema-registry-table`/`-schema-dir`（必填）、`-schema-id`、`-batch-size`、`-target-file-size-mb`、
 `-max-batch-size`、`-estimated-row-bytes`。每个 base 文件是一个导出快照，行数由这些选项决定。
+
+声明必须持有该 schema active generation 的每个 active 属性（#742）。generation 门禁允许缺少新增属性、或把重新声明的属性
+仍记为 retired 的旧声明启动，并把它标为当前 generation；经这样的声明 flush 会在不含这些属性的情况下发布行并标记为已刷新。
+因此两者在首次导出前、以及暂存每个对象前拒绝这样的 schema（`ErrDeclarationIncomplete`），条目保持未刷新，
+直到运行在已记录声明上的 flush 导出它们。`apply-schema` 或 `apply-promotion` 之后请把 CDC 滚动到新的 `SCHEMA_DIR`。
 
 发布 `COMMIT` 无应答且写入方无法判定结果时，工具会用新的上下文再结算一次（`Settle` / `ResumeInit`）。仍无法判定时，
 错误给出所暂存的代际、token 与 manifest 键，并说明遗留状态：flush 的标记随其发布一起提交，条目按 `change_log`

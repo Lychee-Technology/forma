@@ -237,7 +237,7 @@ func (c *schemaFlushContext) processSchemas(ctx context.Context, schemaIDs []int
 		return FlushReport{}, nil
 	}
 
-	caches, err := resolveRunAttrCaches(ctx, c.schemaRegistry, schemaIDs)
+	caches, err := resolveRunAttrCaches(ctx, newGenerationFence(c.db, c.cfg, c.schemaRegistry), c.schemaRegistry, schemaIDs)
 	if err != nil {
 		return FlushReport{}, fmt.Errorf("cdc flush pre-flight: %w", err)
 	}

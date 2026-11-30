@@ -85,6 +85,21 @@ type meteredTx struct {
 	// guards holds the guard rows the transaction has written, by guard
 	// table (see guardsWritten).
 	guards map[string]map[model.PersistentRecordKey]struct{}
+	// fenced holds the schemas the transaction passed the promotion fence
+	// for (fencedLocking.admit).
+	fenced map[int16]struct{}
+}
+
+func (t *meteredTx) fenceAdmitted(schemaID int16) bool {
+	_, ok := t.fenced[schemaID]
+	return ok
+}
+
+func (t *meteredTx) admitFence(schemaID int16) {
+	if t.fenced == nil {
+		t.fenced = make(map[int16]struct{})
+	}
+	t.fenced[schemaID] = struct{}{}
 }
 
 // guardsWritten answers the set of table's guard rows the transaction has

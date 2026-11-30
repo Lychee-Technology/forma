@@ -142,12 +142,14 @@ func (t *persistentRecordTransformer) fromPersistentRecord(ctx context.Context, 
 	images := make(heldImages)
 
 	// Process each attribute in the cache to see if it has column binding
+	bound := make(boundSlots)
 	for attrName, meta := range cache {
 		if meta.ColumnBinding == nil {
 			continue
 		}
 
 		attr, image, err := t.readMainColumnImage(record, meta, meta.ColumnBinding)
+		bound.note(attrName, meta, attr != nil)
 		switch {
 		case err != nil:
 		case image != nil && hold:
@@ -163,8 +165,14 @@ func (t *persistentRecordTransformer) fromPersistentRecord(ctx context.Context, 
 		}
 	}
 
-	// Add EAV attributes
-	attributes = append(attributes, record.OtherAttributes...)
+	// Add EAV attributes. A bound attribute's value is its column alone
+	// (#742): a record eav_data kept under its id is ignored when the column
+	// holds a value, and refuses the row when it does not (retained.go).
+	unbound, err := bound.unboundRecords(record)
+	if err != nil {
+		return nil, err
+	}
+	attributes = append(attributes, unbound...)
 
 	// Convert EAVRecords to EntityAttributes
 	valueOf := decodeRecordValue

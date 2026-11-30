@@ -111,11 +111,13 @@ func Targets(cache *schemameta.MetadataCache) []Target {
 
 // TargetsWithRetainedEAV lists Targets plus the eav_data rows each
 // column-bound smallint/integer/bigint kept from before an EAV-to-bound
-// promotion, held to the declared width (see collectTargets). The OLTP read
-// decodes those rows under the declared type and refuses one outside it
-// (#729), so the baseline audit and validate-schema-consistency both census
-// them; a retained row's finding names no column and classifies as an
-// eav_data value.
+// promotion, held to the declared width (see collectTargets). No read
+// decodes those rows since #742, which reads a bound attribute from its
+// column alone, but one outside the declared type has no lossless image
+// there, so repair-retained cannot move it (internal/retained_records.go).
+// The baseline audit and validate-schema-consistency both census them; a
+// retained row's finding names no column and classifies as an eav_data
+// value.
 func TargetsWithRetainedEAV(cache *schemameta.MetadataCache) []Target {
 	return collectTargets(cache, targetStorage, true)
 }
@@ -126,9 +128,8 @@ func TargetsWithRetainedEAV(cache *schemameta.MetadataCache) []Target {
 //
 // With retainedEAV set, a column-bound attribute is also offered to storage
 // as if it were unbound. An EAV-to-bound promotion leaves the eav_data rows
-// written before it in place, and the whole-row read aggregates every
-// eav_data row of the row and decodes each under the declared type, bound
-// or not (internal.rowSelectWithAttributes, transform.fromPersistentRecord).
+// written before it in place (apply-promotion mirrors each into the column
+// and keeps it), and a repair judges each under the declared type.
 // Such an attribute can then yield two targets, its column first.
 func collectTargets(cache *schemameta.MetadataCache, storage func(forma.AttributeMetadata) (forma.ValueType, string, bool), retainedEAV bool) []Target {
 	var targets []Target

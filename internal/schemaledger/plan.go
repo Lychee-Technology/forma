@@ -38,9 +38,40 @@ type Plan struct {
 // files: there is nothing to record.
 func (p Plan) Unchanged() bool { return len(p.Changes) == 0 && p.Hash == "" }
 
-// Refusals answers every refused change and every entry the ownership rule
-// refuses, one line each.
+// Refusals answers why apply-schema records nothing: every refused change,
+// every promotion, which only apply-promotion records, and every entry the
+// ownership rule refuses, one line each. A promotion onto a column the
+// ownership rule refuses is named by that refusal alone: apply-promotion
+// would not record it either.
 func (p Plan) Refusals() []string {
+	unowned := make(map[int16]bool, len(p.Columns))
+	for _, c := range p.Columns {
+		unowned[c.Entry.AttrID] = true
+	}
+	var out []string
+	for _, c := range p.Promotions() {
+		if !unowned[c.New.AttrID] {
+			out = append(out, p.reasonOf(c))
+		}
+	}
+	return append(out, p.RefusalsBesidePromotions()...)
+}
+
+// Promotions answers the plan's EAV-to-bound promotions (#742), ordered by
+// attribute id: Old is the EAV-only entry and New the bound one.
+func (p Plan) Promotions() []Change {
+	var out []Change
+	for _, c := range p.Changes {
+		if c.Verdict == NeedsBackfill {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// RefusalsBesidePromotions answers what refuses the plan even once its
+// promotions are backfilled: apply-promotion records nothing either.
+func (p Plan) RefusalsBesidePromotions() []string {
 	out := p.reasons(Refused)
 	for _, c := range p.Columns {
 		out = append(out, fmt.Sprintf("schema %s (id %d) attribute %s (id %d): %s",
@@ -66,11 +97,15 @@ func (p Plan) reasons(v Verdict) []string {
 	var out []string
 	for _, c := range p.Changes {
 		if c.Verdict == v {
-			out = append(out, fmt.Sprintf("schema %s (id %d) attribute %s (id %d): %s to %s: %s",
-				p.SchemaName, p.SchemaID, c.New.Name, c.New.AttrID, c.Old.describe(), c.New.describe(), c.Reason))
+			out = append(out, p.reasonOf(c))
 		}
 	}
 	return out
+}
+
+func (p Plan) reasonOf(c Change) string {
+	return fmt.Sprintf("schema %s (id %d) attribute %s (id %d): %s to %s: %s",
+		p.SchemaName, p.SchemaID, c.New.Name, c.New.AttrID, c.Old.describe(), c.New.describe(), c.Reason)
 }
 
 // PlanApply judges decl against the schema's active generation. A
@@ -173,6 +208,8 @@ func (v Verdict) String() string {
 		return "allowed with warning"
 	case Refused:
 		return "refused"
+	case NeedsBackfill:
+		return "needs apply-promotion"
 	}
 	return fmt.Sprintf("verdict(%d)", int(v))
 }

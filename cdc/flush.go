@@ -77,6 +77,29 @@ func ReadRegistryEpochs(ctx context.Context, db *sql.DB, entityMain string) (map
 	return internalcdc.ReadRegistryEpochs(ctx, db, entityMain)
 }
 
+// ErrGenerationUnverifiable matches a flush that refused a schema because
+// its schema registry cannot show it loaded the declaration the schema's
+// rows are written under (#742). A registry the generation gate admitted
+// (factory.NewFileSchemaRegistryContext) knows the generation it loaded and
+// is checked against the active one. Any other registry is refused for a
+// schema an EAV-to-bound promotion has bound or is backfilling, read from
+// the schema registry table Config.SchemaRegistryTable names, and for every
+// schema when that table is not named: it might export a row written after
+// the promotion from eav_data, without the promoted value, and mark it
+// flushed.
+// Nothing of a refused schema is staged, published or marked.
+var ErrGenerationUnverifiable = internalcdc.ErrGenerationUnverifiable
+
+// ErrDeclarationIncomplete matches a flush that refused a schema because the
+// declaration its gated registry loaded does not hold every attribute the
+// schema's active generation holds active (#742): one it lacks, or holds
+// retired. The generation gate admits such a declaration for a process
+// older than an addition, a re-declaration or an EAV-to-bound promotion, and
+// a flush through it would publish a row written since without the
+// attribute and mark it flushed. Nothing of the schema is staged, published
+// or marked; run the flush on the recorded declaration.
+var ErrDeclarationIncomplete = internalcdc.ErrDeclarationIncomplete
+
 // ErrSchemaLockLost matches a flush whose per-schema lock ended before its
 // work did: under the aurora-dsql engine, a lease the run could not renew in
 // time, or one another holder took over after it expired (#633). The schema's
@@ -142,7 +165,9 @@ func (r *FlushRunner) Close() error {
 }
 
 // RunOnce performs one full CDC flush pass using the reusable runner. The
-// report is returned alongside a schema's flush error too.
+// report is returned alongside a schema's flush error too. A schemaRegistry
+// that is not one the generation gate admitted needs
+// Config.SchemaRegistryTable (ErrGenerationUnverifiable).
 func (r *FlushRunner) RunOnce(
 	ctx context.Context,
 	cfg Config,
@@ -161,7 +186,9 @@ func (r *FlushRunner) RunOnce(
 // generation, then commits the schema's publication record and the marks of
 // the flushed entries in one transaction. s3Client nil uses a client built
 // from the AWS configuration. The report is returned alongside a schema's
-// flush error too.
+// flush error too. A schemaRegistry that is not one the generation gate
+// admitted needs Config.SchemaRegistryTable, and is refused for a schema an
+// EAV-to-bound promotion has bound or is backfilling (ErrGenerationUnverifiable).
 func RunOnce(
 	ctx context.Context,
 	cfg Config,

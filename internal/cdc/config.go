@@ -17,6 +17,15 @@ type CDCConfig struct {
 	ChangeLogTable  string
 	EntityMainTable string
 	EAVDataTable    string
+	// SchemaRegistryTable is the schema registry table, whose row of each
+	// schema carries its promotion fence (#742). A run whose SchemaRegistry
+	// is not one the generation gate admitted needs it: such a registry
+	// knows no generation, so the run reads each schema's writer floor and
+	// freeze and refuses a schema an EAV-to-bound promotion has bound or is
+	// backfilling (ErrGenerationUnverifiable), and refuses every schema when
+	// the table is not named. A gated registry knows its own table and
+	// ignores it.
+	SchemaRegistryTable string
 
 	// Thresholds
 	MinRecords int   // flush when unflushed rows >= MinRecords

@@ -258,6 +258,25 @@ func (e *Env) PostgresEntityManager() forma.EntityManager {
 	return e.postgresManager
 }
 
+// writeFence is the repository option that makes every write check the
+// promotion fence under the generation the gate admitted the Env's metadata
+// as, as the factory wires it (#742): a manager built before a promotion is
+// refused its writes afterwards. Metadata no gate admitted models a process
+// of a release from before the gate (runAsEarlierRelease), which checks no
+// fence either, so its repository gets none.
+func (e *Env) writeFence() []internal.RepoOption {
+	for _, name := range e.Metadata.ListSchemas() {
+		id, ok := e.Metadata.GetSchemaID(name)
+		if !ok {
+			continue
+		}
+		if _, gated := e.Metadata.LoadedGeneration(id); gated {
+			return []internal.RepoOption{internal.WithWriteFence(e.Tables.SchemaRegistry, e.Metadata.LoadedGeneration)}
+		}
+	}
+	return nil
+}
+
 // buildEntityManager assembles a manager over engine for a deployment
 // running duckCfg.
 func (e *Env) buildEntityManager(duckCfg forma.DuckDBConfig, engine *fedengine.DBFederatedQueryEngine) forma.EntityManager {
@@ -285,7 +304,7 @@ func (e *Env) buildEntityManager(duckCfg forma.DuckDBConfig, engine *fedengine.D
 		DuckDB: duckCfg,
 	}
 
-	repo := internal.NewDBPersistentRecordRepository(e.Pool, e.Metadata)
+	repo := internal.NewDBPersistentRecordRepository(e.Pool, e.Metadata, e.writeFence()...)
 	transformer := transform.NewPersistentRecordTransformer(e.Registry)
 	// The harness constructs the manager directly instead of through the factory,
 	// so it has to run the factory's relation guard itself or it is not modelling

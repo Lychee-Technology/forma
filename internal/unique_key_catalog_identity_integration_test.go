@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lychee-technology/forma"
 	"github.com/lychee-technology/forma/internal/schemameta"
 	"github.com/lychee-technology/forma/internal/transform"
@@ -27,6 +29,15 @@ import (
 // repository of its own.
 func ukEnvWithAttributes(t *testing.T, env *txEnv, edit func(attrs map[string]map[string]any)) *txEnv {
 	t.Helper()
+	return ukEnvRecordedWith(t, env, edit, applySchemaLedger)
+}
+
+// ukEnvRecordedWith is ukEnvWithAttributes with the edited declaration
+// recorded by record: applySchemaLedger as apply-schema records it, or
+// forceSchemaLedger as a release that did not judge the change recorded it.
+func ukEnvRecordedWith(t *testing.T, env *txEnv, edit func(attrs map[string]map[string]any),
+	record func(t *testing.T, ctx context.Context, pool *pgxpool.Pool, registry, dir string)) *txEnv {
+	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.CopyFS(dir, os.DirFS(ukSchemaDir)))
 	path := filepath.Join(dir, ukAccount+"_attributes.json")
@@ -38,7 +49,7 @@ func ukEnvWithAttributes(t *testing.T, env *txEnv, edit func(attrs map[string]ma
 	raw, err = json.Marshal(attrs)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, raw, 0o600))
-	applySchemaLedger(t, env.ctx, env.postgresPool, env.schemaTable, dir)
+	record(t, env.ctx, env.postgresPool, env.schemaTable, dir)
 
 	registry, err := schemameta.NewFileSchemaRegistry(env.postgresPool, env.schemaTable, dir)
 	require.NoError(t, err)
@@ -147,7 +158,9 @@ func TestUniqueKeySharedRepositoryConstructionDuringWrites(t *testing.T) {
 // A key built while its attributes were stored elsewhere is not built for
 // the storage the write path now reads. Here the attributes file moves tenant
 // from text_01 to text_02 and binds handle, an EAV attribute, to text_03,
-// with no data migration: a row written before reads tenant absent, so the
+// with no data migration, as a release before apply-promotion recorded such
+// a binding (#742; apply-schema refuses it now, so the generation is forced):
+// a row written before reads tenant absent, so the
 // tenant_email entry built from text_01 no longer matches the row as read.
 // The key's declaration is unchanged, so the old startup check passed. The
 // check now refuses until a build re-derives the entries from the rows as
@@ -160,10 +173,10 @@ func TestUniqueKeyStartupRefusesAKeyBuiltForAnotherStorage(t *testing.T) {
 	require.NoError(t, err)
 	env.mustCreateAccount(t, "acme", "x@y", "")
 
-	moved := ukEnvWithAttributes(t, env, func(attrs map[string]map[string]any) {
+	moved := ukEnvRecordedWith(t, env, func(attrs map[string]map[string]any) {
 		bindTenantToText02(attrs)
 		attrs["handle"]["column_binding"] = map[string]any{"col_name": "text_03"}
-	})
+	}, forceSchemaLedger)
 	catalog := moved.ukCatalog(t)
 	err = catalog.CheckUniqueKeysBuilt(env.ctx, env.postgresPool, env.tables.EntityMain)
 	require.Error(t, err, "keys built while tenant was in text_01 and handle in EAV must not pass as built")

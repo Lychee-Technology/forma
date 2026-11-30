@@ -109,6 +109,9 @@ func TestLedgerDDLAnnouncements(t *testing.T) {
 	ddl := ledgerDDL(testInitDBOptions())
 	want := []string{
 		"Ensured active generation column: schema_registry.active_generation\n",
+		"Ensured promotion fence column: schema_registry.frozen_at\n",
+		"Ensured promotion fence column: schema_registry.freeze_seq\n",
+		"Ensured promotion fence column: schema_registry.writer_floor\n",
 		"Created schema generation table: schema_registry_generation\n",
 		"Created schema generation attribute table: schema_registry_generation_attr\n",
 	}

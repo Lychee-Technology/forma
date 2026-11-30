@@ -104,6 +104,25 @@ identifier limit, the name is shortened as the unique-key tables' names are
 ([The key tables](unique-keys.md#the-key-tables)); `init-db` prints the name
 it creates.
 
+## The promotion fence
+
+An EAV-to-bound promotion freezes a schema's writes while it backfills the
+promoted columns ([Schema Evolution](schema-evolution.md#the-promotion-fence),
+#742). On PostgreSQL the freeze waits for every write in flight through an
+advisory lock. DSQL has none, and a read conflicts with nothing, so a write
+that read the schema unfrozen can still commit after the freeze does. What
+bounds it is DSQL's five-minute transaction limit: `apply-promotion
+--db-engine aurora-dsql` stamps the freeze's drain in a transaction it begins
+after the freeze committed, waits until that stamp is five and a half minutes
+old on the database clock before its first backfill page, and neither a page
+nor the activation matches the registry row earlier. Every writer that read
+the schema unfrozen began before the freeze committed, so before the stamp,
+however long the freeze's own transaction took. The backfill's pages
+lock rows through their guard rows, like any writer. The fence's three
+columns are added to the schema registry with the `ALTER TABLE` statements
+in [Upgrading an existing deployment](schema-evolution.md#upgrading-an-existing-deployment).
+None of this has run against a cluster.
+
 ## What a caller sees differently
 
 | Situation | PostgreSQL engine | aurora-dsql engine |

@@ -201,7 +201,7 @@ func RunInit(ctx context.Context, opts InitOptions) (InitSummary, error) {
 }
 
 func processInitSchemas(ctx context.Context, runCtx *initRunContext, schemaIDs []int64) (InitSummary, error) {
-	caches, err := resolveRunAttrCaches(ctx, runCtx.schemaRegistry, schemaIDs)
+	caches, err := resolveRunAttrCaches(ctx, newGenerationFence(runCtx.db, runCtx.cfg, runCtx.schemaRegistry), runCtx.schemaRegistry, schemaIDs)
 	if err != nil {
 		return InitSummary{}, fmt.Errorf("cdc init pre-flight: %w", err)
 	}

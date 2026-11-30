@@ -140,25 +140,35 @@ func TestReadRefusesEAVIntegerImageOutsideDeclaredType(t *testing.T) {
 	}
 }
 
-// A list element is its own eav_data record, held to the items type; an
-// eav_data record a column-bound attribute kept from before an EAV-to-bound
-// promotion is decoded under the declared type too, so it is held to it.
-func TestReadRefusesListElementAndRetainedEAVIntegerImages(t *testing.T) {
+// A list element is its own eav_data record, held to the items type.
+func TestReadRefusesListElementEAVIntegerImage(t *testing.T) {
 	ctx := context.Background()
-	for _, tc := range []struct {
-		name, attr string
-		attrID     int16
-		indices    string
-	}{
-		{"list element", "levels", 4, "1"},
-		{"retained record of a bound attribute", "qty", 5, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			row := seedEAVIntRow(t)
-			plantEAVImage(row, tc.attrID, tc.indices, eavIntImage{1001.5, "1001.5"})
-			_, err := row.em.Get(ctx, &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
-			assertEAVIntReadError(t, err, tc.attr, forma.ValueTypeInteger, "1001.5", row.rowID)
-		})
+	row := seedEAVIntRow(t)
+	plantEAVImage(row, 4, "1", eavIntImage{1001.5, "1001.5"})
+	_, err := row.em.Get(ctx, &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
+	assertEAVIntReadError(t, err, "levels", forma.ValueTypeInteger, "1001.5", row.rowID)
+}
+
+// An eav_data record a column-bound attribute kept from before an
+// EAV-to-bound promotion is the only copy of its value. One the declared type
+// cannot hold has no image to compare with the column, so the read refuses
+// the row rather than answer the column and let an update delete the record
+// (#742, R1-F4).
+func TestReadRefusesARetainedEAVIntegerImageBesideItsColumn(t *testing.T) {
+	ctx := context.Background()
+	row := seedEAVIntRow(t)
+	plantEAVImage(row, 5, "", eavIntImage{1001.5, "1001.5"})
+	_, err := row.em.Get(ctx, &forma.QueryRequest{SchemaName: "eav_int", RowID: &row.rowID})
+	if err == nil {
+		t.Fatalf("a read beside a retained record with no image answered the row")
+	}
+	if errors.Is(err, forma.ErrInvalidInput) {
+		t.Fatalf("a retained record is read-path drift, not input: %v", err)
+	}
+	for _, want := range []string{row.rowID.String(), "attribute qty (id 5)", "no image to compare", "1001.5", "--keep-column"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected the error to name %q, got %v", want, err)
+		}
 	}
 }
 

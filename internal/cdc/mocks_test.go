@@ -55,6 +55,18 @@ func (r stubSchemaRegistry) GetSchemaByID(int16) (string, forma.JSONSchema, erro
 
 func (r stubSchemaRegistry) ListSchemas() []string { return nil }
 
+// LoadedGeneration and ActiveGeneration make the stub a registry the
+// generation gate admitted (schemaledger.Tracker), on generation 1 of every
+// schema and never superseded, as cdc-flush's registry is. A test of a
+// registry that tracks no generation hides them (generation_check_test.go).
+func (r stubSchemaRegistry) LoadedGeneration(int16) (int64, bool) { return 1, true }
+
+func (r stubSchemaRegistry) ActiveGeneration(context.Context, int16) (int64, bool, error) {
+	return 1, true, nil
+}
+
+func (r stubSchemaRegistry) OmittedAttributes(int16) []string { return nil }
+
 // testAttrCache is a minimal populated cache (one column-bound text attr, one
 // EAV bool attr) shared by tests that need a resolvable schema.
 func testAttrCache() forma.SchemaAttributeCache {
