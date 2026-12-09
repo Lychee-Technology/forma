@@ -1,0 +1,1067 @@
+{
+ "candidate": "C",
+ "spec": {
+  "attrs": 50,
+  "bound": 8,
+  "density": 0.1,
+  "arrays": false,
+  "zipf": false
+ },
+ "entities": 100000,
+ "repetition": 1,
+ "synchronous_commit": "off",
+ "seed": 956,
+ "started_at": "2026-12-09T08:25:34Z",
+ "load_seconds": 14.583077085,
+ "sizes": [
+  {
+   "table": "change_log",
+   "rows": 100000,
+   "heap_bytes": 6946816,
+   "toast_bytes": 0,
+   "index_bytes": 12910592,
+   "total_bytes": 19890176
+  },
+  {
+   "table": "entity_main",
+   "rows": 100000,
+   "heap_bytes": 60456960,
+   "toast_bytes": 8192,
+   "index_bytes": 63635456,
+   "total_bytes": 124141568
+  },
+  {
+   "table": "entity_main_publication",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "entity_main_publication_epoch",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 0,
+   "index_bytes": 16384,
+   "total_bytes": 57344
+  },
+  {
+   "table": "entity_main_unique_key",
+   "rows": 100000,
+   "heap_bytes": 7864320,
+   "toast_bytes": 8192,
+   "index_bytes": 11804672,
+   "total_bytes": 19709952
+  },
+  {
+   "table": "entity_main_unique_key_state",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "schema_registry",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 32768,
+   "total_bytes": 81920
+  },
+  {
+   "table": "schema_registry_generation",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "schema_registry_generation_attr",
+   "rows": 50,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  }
+ ],
+ "workloads": {
+  "batch-create-50": {
+   "status": "OK",
+   "latency": {
+    "ops": 20,
+    "seconds": 0.488829389,
+    "ops_per_sec": 40.91407032812424,
+    "p50_ms": 24.098,
+    "p95_ms": 24.922,
+    "p99_ms": 32.121,
+    "max_ms": 32.121
+   },
+   "server": {
+    "statements_per_op": 201,
+    "modified_rows_per_op": 150,
+    "modified_rows_by_table_per_op": {
+     "change_log": 50,
+     "entity_main": 50,
+     "entity_main_unique_key": 50
+    },
+    "wal_bytes_per_op": 124978,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 2.882667549999999,
+    "container_cpu_ms_per_op": 12.61515,
+    "shared_blocks_hit_per_op": 2187.25,
+    "shared_blocks_read_per_op": 0.5,
+    "shared_blocks_dirtied_per_op": 10.45,
+    "sql": [
+     {
+      "query": "INSERT INTO entity_main (ltbase_schema_id, ltbase_row_id, ltbase_created_at, ltbase_updated_at, doc, text_01, text_02, bigint_01, double_01, text_03, uuid_01, integer_01, smallint_01) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (ltbase_schema_id, ltbase_row_id) DO NOTHING",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 1.6695512499999996
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.6238804499999994
+     },
+     {
+      "query": "INSERT INTO entity_main_unique_key (ltbase_schema_id, key_id, key_value, ltbase_row_id)\nSELECT $1::smallint, 1::smallint, u.v, u.r FROM unnest($2::text[], $3::uuid[]) WITH ORDINALITY AS u(v, r, n)\nORDER BY u.n\nON CONFLICT (ltbase_schema_id, key_id, key_value) DO NOTHING",
+      "calls_per_op": 1,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.3263818500000001
+     },
+     {
+      "query": "SELECT COALESCE(MAX(changed_at), 0) FROM change_log WHERE schema_id = $1 AND row_id = $2",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.20865824999999996
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.05419574999999999
+     }
+    ]
+   }
+  },
+  "cold:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 200,
+    "seconds": 0.033512887,
+    "ops_per_sec": 5967.853500654838,
+    "p50_ms": 0.124,
+    "p95_ms": 0.265,
+    "p99_ms": 0.453,
+    "max_ms": 4.655
+   }
+  },
+  "cold:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.362297894,
+    "ops_per_sec": 13.800797859454297,
+    "p50_ms": 56.406,
+    "p95_ms": 134.024,
+    "p99_ms": 134.024,
+    "max_ms": 134.024
+   }
+  },
+  "cold:query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.019301048,
+    "ops_per_sec": 259.0532907850392,
+    "p50_ms": 3.702,
+    "p95_ms": 4.263,
+    "p99_ms": 4.263,
+    "max_ms": 4.263
+   }
+  },
+  "cold:query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.067337483,
+    "ops_per_sec": 74.25284963502422,
+    "p50_ms": 13.255,
+    "p95_ms": 14.49,
+    "p99_ms": 14.49,
+    "max_ms": 14.49
+   }
+  },
+  "cold:query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.271756042,
+    "ops_per_sec": 18.39885495535735,
+    "p50_ms": 54.022,
+    "p95_ms": 55.775,
+    "p99_ms": 55.775,
+    "max_ms": 55.775
+   }
+  },
+  "cold:query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.130038799,
+    "ops_per_sec": 38.45006289238337,
+    "p50_ms": 25.726,
+    "p95_ms": 27.364,
+    "p99_ms": 27.364,
+    "max_ms": 27.364
+   }
+  },
+  "concurrent-16:all": {
+   "status": "OK",
+   "detail": "0 failed operations (aborts or errors)",
+   "latency": {
+    "ops": 22130,
+    "seconds": 20.09289692,
+    "ops_per_sec": 1101.3842398192126,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+   }
+  },
+  "concurrent-16:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 15491,
+    "seconds": 20.09289692,
+    "ops_per_sec": 770.9689678734488,
+    "p50_ms": 0.271,
+    "p95_ms": 3.979,
+    "p99_ms": 7.286,
+    "max_ms": 32.917
+   }
+  },
+  "concurrent-16:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 2213,
+    "seconds": 20.09289692,
+    "ops_per_sec": 110.13842398192126,
+    "p50_ms": 119.653,
+    "p95_ms": 224.747,
+    "p99_ms": 263.456,
+    "max_ms": 401.969
+   }
+  },
+  "concurrent-16:update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 4426,
+    "seconds": 20.09289692,
+    "ops_per_sec": 220.27684796384253,
+    "p50_ms": 2.926,
+    "p95_ms": 12.727,
+    "p99_ms": 18.338,
+    "max_ms": 25.883
+   }
+  },
+  "create": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.406377545,
+    "ops_per_sec": 1230.382943526075,
+    "p50_ms": 0.816,
+    "p95_ms": 0.964,
+    "p99_ms": 1.298,
+    "max_ms": 4.16
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 3,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1,
+     "entity_main_unique_key": 1
+    },
+    "wal_bytes_per_op": 2539.472,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.09595912000000002,
+    "container_cpu_ms_per_op": 0.46618,
+    "shared_blocks_hit_per_op": 43.553999999999995,
+    "shared_blocks_read_per_op": 0.27599999999999997,
+    "shared_blocks_dirtied_per_op": 0.49,
+    "sql": [
+     {
+      "query": "INSERT INTO entity_main (ltbase_schema_id, ltbase_row_id, ltbase_created_at, ltbase_updated_at, doc, text_01, text_02, bigint_01, double_01, text_03, uuid_01, integer_01, smallint_01) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (ltbase_schema_id, ltbase_row_id) DO NOTHING",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.046119106000000014
+     },
+     {
+      "query": "INSERT INTO entity_main_unique_key (ltbase_schema_id, key_id, key_value, ltbase_row_id)\nSELECT $1::smallint, $4::smallint, u.v, u.r FROM unnest($2::text[], $3::uuid[]) WITH ORDINALITY AS u(v, r, n)\nORDER BY u.n\nON CONFLICT (ltbase_schema_id, key_id, key_value) DO NOTHING",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.027475332000000005
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.015506167999999996
+     },
+     {
+      "query": "SELECT COALESCE(MAX(changed_at), $3) FROM change_log WHERE schema_id = $1 AND row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.005127334000000006
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.001731180000000001
+     }
+    ]
+   }
+  },
+  "delete": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.137157192,
+    "ops_per_sec": 2187.2713754594797,
+    "p50_ms": 0.447,
+    "p95_ms": 0.491,
+    "p99_ms": 0.641,
+    "max_ms": 1.067
+   },
+   "server": {
+    "statements_per_op": 4,
+    "modified_rows_per_op": 3,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1,
+     "entity_main_unique_key": 1
+    },
+    "wal_bytes_per_op": 546.3733333333333,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.036596809999999994,
+    "container_cpu_ms_per_op": 0.36289,
+    "shared_blocks_hit_per_op": 22.12,
+    "shared_blocks_read_per_op": 0.02,
+    "shared_blocks_dirtied_per_op": 0.11666666666666665,
+    "sql": [
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.018284733333333327
+     },
+     {
+      "query": "DELETE FROM entity_main WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.009386766666666662
+     },
+     {
+      "query": "DELETE FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.007174363333333335
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.001750946666666667
+     }
+    ]
+   }
+  },
+  "demote": {
+   "status": "OK",
+   "detail": "100915 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 5.025664801,
+    "ops_per_sec": 0.19897865050630145,
+    "p50_ms": 5025.664,
+    "p95_ms": 5025.664,
+    "p99_ms": 5025.664,
+    "max_ms": 5025.664
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 100915,
+    "modified_rows_by_table_per_op": {
+     "entity_main": 100915
+    },
+    "wal_bytes_per_op": 184629384,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 5025.161356,
+    "container_cpu_ms_per_op": 3611.776,
+    "shared_blocks_hit_per_op": 4301701,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 8452,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET \"bigint_03\" = $2 WHERE ltbase_schema_id = $1 AND \"bigint_03\" IS NOT NULL",
+      "calls_per_op": 1,
+      "rows_per_op": 100915,
+      "exec_ms_per_op": 5025.161356
+     }
+    ]
+   }
+  },
+  "export": {
+   "status": "OK",
+   "detail": "101200 entities, 44920 entities/s, Parquet file 14219028 bytes",
+   "latency": {
+    "ops": 1,
+    "seconds": 2.252883805,
+    "ops_per_sec": 0.4438755331192058,
+    "p50_ms": 2252.883,
+    "p95_ms": 2252.883,
+    "p99_ms": 2252.883,
+    "max_ms": 2252.883
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 56,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1544.877906,
+    "container_cpu_ms_per_op": 349.93,
+    "shared_blocks_hit_per_op": 7829,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.ltbase_row_id, m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 ORDER BY 1",
+      "calls_per_op": 1,
+      "rows_per_op": 101200,
+      "exec_ms_per_op": 1544.877906
+     }
+    ]
+   }
+  },
+  "point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 2000,
+    "seconds": 0.209709731,
+    "ops_per_sec": 9536.991871874558,
+    "p50_ms": 0.103,
+    "p95_ms": 0.122,
+    "p99_ms": 0.168,
+    "max_ms": 0.318
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.008630431499999997,
+    "container_cpu_ms_per_op": 0.057451,
+    "shared_blocks_hit_per_op": 4,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.008630431499999997
+     }
+    ]
+   }
+  },
+  "promote": {
+   "status": "OK",
+   "detail": "100915 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 5.487200069,
+    "ops_per_sec": 0.18224230708289854,
+    "p50_ms": 5487.199,
+    "p95_ms": 5487.199,
+    "p99_ms": 5487.199,
+    "max_ms": 5487.199
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 100915,
+    "modified_rows_by_table_per_op": {
+     "entity_main": 100915
+    },
+    "wal_bytes_per_op": 206337208,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 5486.131661,
+    "container_cpu_ms_per_op": 3970.68,
+    "shared_blocks_hit_per_op": 4253028,
+    "shared_blocks_read_per_op": 535,
+    "shared_blocks_dirtied_per_op": 18109,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET \"bigint_03\" = (doc-\u003e\u003e$3)::bigint WHERE ltbase_schema_id = $1 AND doc ? $2",
+      "calls_per_op": 1,
+      "rows_per_op": 100915,
+      "exec_ms_per_op": 5486.131661
+     }
+    ]
+   }
+  },
+  "query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 3.171169236,
+    "ops_per_sec": 31.53411015242329,
+    "p50_ms": 32.463,
+    "p95_ms": 42.682,
+    "p99_ms": 43.979,
+    "max_ms": 46.922
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 31.068304460000007,
+    "container_cpu_ms_per_op": 31.59203,
+    "shared_blocks_hit_per_op": 57391.1,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND m.\"text_02\" = $2 AND m.\"bigint_01\" \u003e= $3)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND m.\"text_02\" = $2 AND m.\"bigint_01\" \u003e= $3))),\nkeys AS (SELECT a.row_id, (SELECT m.\"bigint_01\" FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 ASC, row_id LIMIT 20) SELECT m.ltbase_row_id, m.doc::text, o.total FROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id ORDER BY o.k0 ASC, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 31.068304460000007
+     }
+    ]
+   }
+  },
+  "query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.330902509,
+    "ops_per_sec": 302.20381314787795,
+    "p50_ms": 3.276,
+    "p95_ms": 4.148,
+    "p99_ms": 4.56,
+    "max_ms": 4.574
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 2.5642279000000006,
+    "container_cpu_ms_per_op": 3.23761,
+    "shared_blocks_hit_per_op": 4104,
+    "shared_blocks_read_per_op": 3.68,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND m.\"text_01\" = $2)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND m.\"text_01\" = $2))),\nkeys AS (SELECT a.row_id, (SELECT m.\"double_01\" FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 DESC NULLS LAST, row_id LIMIT 20) SELECT m.ltbase_row_id, m.doc::text, o.total FROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id ORDER BY o.k0 DESC NULLS LAST, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 2.5642279000000006
+     }
+    ]
+   }
+  },
+  "query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 1.208546929,
+    "ops_per_sec": 82.74399413082287,
+    "p50_ms": 11.979,
+    "p95_ms": 13.582,
+    "p99_ms": 14.63,
+    "max_ms": 15.334
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 11.505743289999993,
+    "container_cpu_ms_per_op": 11.98387,
+    "shared_blocks_hit_per_op": 7292.92,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND m.\"text_02\" = $2 AND (m.doc-\u003e\u003e'x000') = $3)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND m.\"text_02\" = $2 AND (m.doc-\u003e\u003e'x000') = $3))),\nkeys AS (SELECT a.row_id, (SELECT m.\"bigint_01\" FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 ASC, row_id LIMIT 20) SELECT m.ltbase_row_id, m.doc::text, o.total FROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id ORDER BY o.k0 ASC, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 18.47,
+      "exec_ms_per_op": 11.505743289999993
+     }
+    ]
+   }
+  },
+  "query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 5.327309507,
+    "ops_per_sec": 18.77120146081274,
+    "p50_ms": 52.952,
+    "p95_ms": 56.347,
+    "p99_ms": 57.359,
+    "max_ms": 57.7
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0.56,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 51.177054649999974,
+    "container_cpu_ms_per_op": 53.170230000000004,
+    "shared_blocks_hit_per_op": 10456.68,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND ((m.doc-\u003e\u003e'x001')::bigint) \u003e= $2)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND ((m.doc-\u003e\u003e'x001')::bigint) \u003e= $2))),\nkeys AS (SELECT a.row_id, (SELECT ((m.doc-\u003e\u003e'x001')::bigint) FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 DESC NULLS LAST, row_id LIMIT 20) SELECT m.ltbase_row_id, m.doc::text, o.total FROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id ORDER BY o.k0 DESC NULLS LAST, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 51.177054649999974
+     }
+    ]
+   }
+  },
+  "query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 2.522661978,
+    "ops_per_sec": 39.64066564291794,
+    "p50_ms": 25.037,
+    "p95_ms": 26.092,
+    "p99_ms": 27.092,
+    "max_ms": 30.208
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 24.88153803999999,
+    "container_cpu_ms_per_op": 70.65736,
+    "shared_blocks_hit_per_op": 7463,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND (m.doc-\u003e\u003e'x000') = $2 AND ((m.doc-\u003e\u003e'x001')::bigint) \u003e= $3)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND (m.doc-\u003e\u003e'x000') = $2 AND ((m.doc-\u003e\u003e'x001')::bigint) \u003e= $3))),\nkeys AS (SELECT a.row_id, NULL::int AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 ASC, row_id LIMIT 20) SELECT m.ltbase_row_id, m.doc::text, o.total FROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id ORDER BY o.k0 ASC, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 24.88153803999999
+     }
+    ]
+   }
+  },
+  "rebuild": {
+   "status": "OK",
+   "detail": "0 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 0.397930309,
+    "ops_per_sec": 2.513002848446008,
+    "p50_ms": 397.93,
+    "p95_ms": 397.93,
+    "p99_ms": 397.93,
+    "max_ms": 397.93
+   },
+   "server": {
+    "statements_per_op": 9,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {
+     "entity_main": 0
+    },
+    "wal_bytes_per_op": 685832,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 391.526225,
+    "container_cpu_ms_per_op": 435.558,
+    "shared_blocks_hit_per_op": 135090,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET \"uuid_01\" = (doc-\u003e\u003e$2)::uuid WHERE ltbase_schema_id = $1 AND \"uuid_01\" IS DISTINCT FROM (doc-\u003e\u003e$3)::uuid",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 68.39075199999999
+     },
+     {
+      "query": "UPDATE entity_main SET \"double_01\" = (doc-\u003e\u003e$2)::double precision WHERE ltbase_schema_id = $1 AND \"double_01\" IS DISTINCT FROM (doc-\u003e\u003e$3)::double precision",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 50.966319000000006
+     },
+     {
+      "query": "UPDATE entity_main SET \"text_01\" = (doc-\u003e\u003e$2)::text WHERE ltbase_schema_id = $1 AND \"text_01\" IS DISTINCT FROM (doc-\u003e\u003e$3)::text",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 49.662606999999994
+     },
+     {
+      "query": "UPDATE entity_main SET \"bigint_01\" = (doc-\u003e\u003e$2)::bigint WHERE ltbase_schema_id = $1 AND \"bigint_01\" IS DISTINCT FROM (doc-\u003e\u003e$3)::bigint",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 41.820336
+     },
+     {
+      "query": "UPDATE entity_main SET \"integer_01\" = (doc-\u003e\u003e$2)::integer WHERE ltbase_schema_id = $1 AND \"integer_01\" IS DISTINCT FROM (doc-\u003e\u003e$3)::integer",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 39.34981500000001
+     },
+     {
+      "query": "UPDATE entity_main SET \"text_02\" = (doc-\u003e\u003e$2)::text WHERE ltbase_schema_id = $1 AND \"text_02\" IS DISTINCT FROM (doc-\u003e\u003e$3)::text",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 36.958442
+     },
+     {
+      "query": "UPDATE entity_main SET \"smallint_01\" = ((doc-\u003e\u003e$2)::boolean)::int::smallint WHERE ltbase_schema_id = $1 AND \"smallint_01\" IS DISTINCT FROM ((doc-\u003e\u003e$3)::boolean)::int::smallint",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 36.595236
+     },
+     {
+      "query": "UPDATE entity_main SET \"text_03\" = (doc-\u003e\u003e$2)::text WHERE ltbase_schema_id = $1 AND \"text_03\" IS DISTINCT FROM (doc-\u003e\u003e$3)::text",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 35.123780000000004
+     },
+     {
+      "query": "UPDATE entity_main SET \"bigint_03\" = (doc-\u003e\u003e$2)::bigint WHERE ltbase_schema_id = $1 AND \"bigint_03\" IS DISTINCT FROM (doc-\u003e\u003e$3)::bigint",
+      "calls_per_op": 1,
+      "rows_per_op": 0,
+      "exec_ms_per_op": 32.658938
+     }
+    ]
+   }
+  },
+  "unset-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.206493177,
+    "ops_per_sec": 1452.8325069065115,
+    "p50_ms": 0.707,
+    "p95_ms": 0.849,
+    "p99_ms": 0.931,
+    "max_ms": 1.492
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 1888.8266666666666,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.09136064666666666,
+    "container_cpu_ms_per_op": 0.44671,
+    "shared_blocks_hit_per_op": 58.836666666666666,
+    "shared_blocks_read_per_op": 0.42666666666666664,
+    "shared_blocks_dirtied_per_op": 1.3533333333333333,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + 1), doc = $2 WHERE ltbase_schema_id = $3 AND ltbase_row_id = $4 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.053118233333333334
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.01762434666666666
+     },
+     {
+      "query": "SELECT m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.01123114
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.007769560000000001
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0016173666666666675
+     }
+    ]
+   }
+  },
+  "update-1-bound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.413001777,
+    "ops_per_sec": 1210.6485440134074,
+    "p50_ms": 0.752,
+    "p95_ms": 1.438,
+    "p99_ms": 1.84,
+    "max_ms": 3.621
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2160.448,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.21577123199999987,
+    "container_cpu_ms_per_op": 0.506726,
+    "shared_blocks_hit_per_op": 57.996,
+    "shared_blocks_read_per_op": 8.718,
+    "shared_blocks_dirtied_per_op": 10.166,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + $6), doc = $2, text_02 = $3 WHERE ltbase_schema_id = $4 AND ltbase_row_id = $5 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.14516498599999983
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.03222294200000003
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, $5, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.026494993999999997
+     },
+     {
+      "query": "SELECT m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.010217468000000016
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0016708419999999996
+     }
+    ]
+   }
+  },
+  "update-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.360984057,
+    "ops_per_sec": 1385.1027221404406,
+    "p50_ms": 0.714,
+    "p95_ms": 0.879,
+    "p99_ms": 1.05,
+    "max_ms": 1.267
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2037.408,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.12839024999999998,
+    "container_cpu_ms_per_op": 0.43132600000000004,
+    "shared_blocks_hit_per_op": 59.736,
+    "shared_blocks_read_per_op": 3.4659999999999997,
+    "shared_blocks_dirtied_per_op": 4.658,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + $5), doc = $2 WHERE ltbase_schema_id = $3 AND ltbase_row_id = $4 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.07849935
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.022670102000000004
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.013863229999999992
+     },
+     {
+      "query": "SELECT m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.011569722
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0017878459999999992
+     }
+    ]
+   }
+  },
+  "update-20": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.227802171,
+    "ops_per_sec": 1316.9321375782674,
+    "p50_ms": 0.758,
+    "p95_ms": 0.97,
+    "p99_ms": 1.124,
+    "max_ms": 1.352
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2428.8533333333335,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.11780687666666669,
+    "container_cpu_ms_per_op": 0.4908133333333333,
+    "shared_blocks_hit_per_op": 65.91000000000001,
+    "shared_blocks_read_per_op": 1.1,
+    "shared_blocks_dirtied_per_op": 1.9366666666666668,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + $10), doc = $2, text_02 = $3, bigint_01 = $4, double_01 = $5, integer_01 = $6, smallint_01 = $7 WHERE ltbase_schema_id = $8 AND ltbase_row_id = $9 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.07268272333333335
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.020454476666666666
+     },
+     {
+      "query": "SELECT m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.012558903333333333
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.010253023333333331
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0018577500000000007
+     }
+    ]
+   }
+  },
+  "update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.358439435,
+    "ops_per_sec": 1394.9357999629701,
+    "p50_ms": 0.708,
+    "p95_ms": 0.861,
+    "p99_ms": 1.017,
+    "max_ms": 1.371
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2194.112,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.11200748400000006,
+    "container_cpu_ms_per_op": 0.416496,
+    "shared_blocks_hit_per_op": 65.532,
+    "shared_blocks_read_per_op": 1.522,
+    "shared_blocks_dirtied_per_op": 2.57,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + $7), doc = $2, text_02 = $3, double_01 = $4 WHERE ltbase_schema_id = $5 AND ltbase_row_id = $6 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.06879930800000005
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.019699794000000003
+     },
+     {
+      "query": "SELECT m.doc::text FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.011537328000000005
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.010197513999999998
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0017735399999999992
+     }
+    ]
+   }
+  }
+ },
+ "verification": {
+  "point_reads": 8603,
+  "queries": 15,
+  "export_entities": 101200,
+  "mismatches": 0
+ },
+ "container_memory_peak_bytes": 667582464
+}

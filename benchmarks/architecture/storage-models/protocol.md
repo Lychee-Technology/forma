@@ -211,4 +211,5 @@ difference counts only when it exceeds the spread of the three repetitions.
 
 ## Amendments
 
-None yet.
+None. Every planned cell ran with three repetitions (one for the durability control); nothing
+was dropped.

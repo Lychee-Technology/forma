@@ -1,0 +1,716 @@
+{
+ "candidate": "J",
+ "spec": {
+  "attrs": 20,
+  "bound": 8,
+  "density": 0.5,
+  "arrays": false,
+  "zipf": false
+ },
+ "entities": 100000,
+ "repetition": 1,
+ "synchronous_commit": "off",
+ "seed": 956,
+ "started_at": "2026-12-09T06:50:09Z",
+ "load_seconds": 15.389569185,
+ "sizes": [
+  {
+   "table": "j_entity",
+   "rows": 100000,
+   "heap_bytes": 50094080,
+   "toast_bytes": 8192,
+   "index_bytes": 65978368,
+   "total_bytes": 116121600
+  }
+ ],
+ "workloads": {
+  "batch-create-50": {
+   "status": "OK",
+   "latency": {
+    "ops": 20,
+    "seconds": 0.144161441,
+    "ops_per_sec": 138.73335242258017,
+    "p50_ms": 6.73,
+    "p95_ms": 8.774,
+    "p99_ms": 9.762,
+    "max_ms": 9.762
+   },
+   "server": {
+    "statements_per_op": 50,
+    "modified_rows_per_op": 50,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 50
+    },
+    "wal_bytes_per_op": 66205.6,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.7805531500000005,
+    "container_cpu_ms_per_op": 5.66275,
+    "shared_blocks_hit_per_op": 664.2,
+    "shared_blocks_read_per_op": 0.15,
+    "shared_blocks_dirtied_per_op": 8.2,
+    "sql": [
+     {
+      "query": "INSERT INTO j_entity (id, doc) VALUES ($1, $2)",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 1.7805531500000005
+     }
+    ]
+   }
+  },
+  "cold:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 200,
+    "seconds": 0.0469047,
+    "ops_per_sec": 4263.9650184309885,
+    "p50_ms": 0.178,
+    "p95_ms": 0.411,
+    "p99_ms": 0.468,
+    "max_ms": 2.928
+   }
+  },
+  "cold:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.13546157,
+    "ops_per_sec": 36.91083751650007,
+    "p50_ms": 17.488,
+    "p95_ms": 65.311,
+    "p99_ms": 65.311,
+    "max_ms": 65.311
+   }
+  },
+  "cold:query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.019135943,
+    "ops_per_sec": 261.2884037123229,
+    "p50_ms": 3.716,
+    "p95_ms": 4.39,
+    "p99_ms": 4.39,
+    "max_ms": 4.39
+   }
+  },
+  "cold:query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.005511795,
+    "ops_per_sec": 907.1454943444014,
+    "p50_ms": 0.868,
+    "p95_ms": 2.155,
+    "p99_ms": 2.155,
+    "max_ms": 2.155
+   }
+  },
+  "cold:query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.07323182,
+    "ops_per_sec": 68.27633124507898,
+    "p50_ms": 14.407,
+    "p95_ms": 16.87,
+    "p99_ms": 16.87,
+    "max_ms": 16.87
+   }
+  },
+  "cold:query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.035355755,
+    "ops_per_sec": 141.41969249419225,
+    "p50_ms": 1.064,
+    "p95_ms": 31.185,
+    "p99_ms": 31.185,
+    "max_ms": 31.185
+   }
+  },
+  "concurrent-16:all": {
+   "status": "OK",
+   "detail": "0 failed operations (aborts or errors)",
+   "latency": {
+    "ops": 98371,
+    "seconds": 20.015317931,
+    "ops_per_sec": 4914.785782525175,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+   }
+  },
+  "concurrent-16:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 68866,
+    "seconds": 20.015317931,
+    "ops_per_sec": 3440.6648066948464,
+    "p50_ms": 0.7,
+    "p95_ms": 3.972,
+    "p99_ms": 6.146,
+    "max_ms": 23.053
+   }
+  },
+  "concurrent-16:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 9835,
+    "seconds": 20.015317931,
+    "ops_per_sec": 491.37365861010966,
+    "p50_ms": 20.328,
+    "p95_ms": 38.861,
+    "p99_ms": 46.981,
+    "max_ms": 74.425
+   }
+  },
+  "concurrent-16:update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 19670,
+    "seconds": 20.015317931,
+    "ops_per_sec": 982.7473172202193,
+    "p50_ms": 0.924,
+    "p95_ms": 4.423,
+    "p99_ms": 6.863,
+    "max_ms": 608.256
+   }
+  },
+  "create": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.072361543,
+    "ops_per_sec": 6909.747626581152,
+    "p50_ms": 0.131,
+    "p95_ms": 0.21,
+    "p99_ms": 0.249,
+    "max_ms": 0.344
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 1299.456,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.03451845000000002,
+    "container_cpu_ms_per_op": 0.16470400000000002,
+    "shared_blocks_hit_per_op": 13.238,
+    "shared_blocks_read_per_op": 0.014,
+    "shared_blocks_dirtied_per_op": 0.164,
+    "sql": [
+     {
+      "query": "INSERT INTO j_entity (id, doc) VALUES ($1, $2)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.03451845000000002
+     }
+    ]
+   }
+  },
+  "delete": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.030338855,
+    "ops_per_sec": 9888.309891721357,
+    "p50_ms": 0.092,
+    "p95_ms": 0.137,
+    "p99_ms": 0.221,
+    "max_ms": 0.348
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 103.57333333333334,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.007532873333333334,
+    "container_cpu_ms_per_op": 0.17341666666666666,
+    "shared_blocks_hit_per_op": 5.06,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0.06,
+    "sql": [
+     {
+      "query": "DELETE FROM j_entity WHERE id = $1",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.007532873333333334
+     }
+    ]
+   }
+  },
+  "demote": {
+   "status": "OK",
+   "detail": "0 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 0.03748439,
+    "ops_per_sec": 26.677771733780382,
+    "p50_ms": 37.484,
+    "p95_ms": 37.484,
+    "p99_ms": 37.484,
+    "max_ms": 37.484
+   },
+   "server": {
+    "statements_per_op": 0,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 592,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0,
+    "container_cpu_ms_per_op": 43.07,
+    "shared_blocks_hit_per_op": 0,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "export": {
+   "status": "OK",
+   "detail": "101200 entities, 55006 entities/s, Parquet file 12567304 bytes",
+   "latency": {
+    "ops": 1,
+    "seconds": 1.839813365,
+    "ops_per_sec": 0.5435333925840896,
+    "p50_ms": 1839.813,
+    "p95_ms": 1839.813,
+    "p99_ms": 1839.813,
+    "max_ms": 1839.813
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1348.37075,
+    "container_cpu_ms_per_op": 322.232,
+    "shared_blocks_hit_per_op": 6547,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.id, m.doc::text FROM j_entity m WHERE $1::smallint IS NOT NULL ORDER BY 1",
+      "calls_per_op": 1,
+      "rows_per_op": 101200,
+      "exec_ms_per_op": 1348.37075
+     }
+    ]
+   }
+  },
+  "point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 2000,
+    "seconds": 0.210679628,
+    "ops_per_sec": 9493.086820905151,
+    "p50_ms": 0.1,
+    "p95_ms": 0.141,
+    "p99_ms": 0.169,
+    "max_ms": 0.327
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.008324021999999993,
+    "container_cpu_ms_per_op": 0.058234499999999995,
+    "shared_blocks_hit_per_op": 4,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.doc::text FROM j_entity m WHERE $1::smallint IS NOT NULL AND m.id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.008324021999999993
+     }
+    ]
+   }
+  },
+  "promote": {
+   "status": "OK",
+   "detail": "0 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 0.075746017,
+    "ops_per_sec": 13.202014305253833,
+    "p50_ms": 75.745,
+    "p95_ms": 75.745,
+    "p99_ms": 75.745,
+    "max_ms": 75.745
+   },
+   "server": {
+    "statements_per_op": 0,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 857872,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0,
+    "container_cpu_ms_per_op": 115.297,
+    "shared_blocks_hit_per_op": 0,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 1.032635964,
+    "ops_per_sec": 96.83954799776855,
+    "p50_ms": 8.824,
+    "p95_ms": 15.483,
+    "p99_ms": 21.114,
+    "max_ms": 21.443
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 9.325048440000003,
+    "container_cpu_ms_per_op": 10.4734,
+    "shared_blocks_hit_per_op": 14391.63,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.id, m.doc::text, COUNT(*) OVER() FROM j_entity m WHERE $1::smallint IS NOT NULL AND TRUE AND (m.doc-\u003e\u003e'status') = $2 AND ((m.doc-\u003e\u003e'due_at')::bigint) \u003e= $3 ORDER BY ((m.doc-\u003e\u003e'due_at')::bigint) ASC, m.id LIMIT 20",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 9.325048440000003
+     }
+    ]
+   }
+  },
+  "query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.359112103,
+    "ops_per_sec": 278.46457739688043,
+    "p50_ms": 3.479,
+    "p95_ms": 4.559,
+    "p99_ms": 5.235,
+    "max_ms": 5.505
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 3.0758470599999996,
+    "container_cpu_ms_per_op": 3.5415300000000003,
+    "shared_blocks_hit_per_op": 934.88,
+    "shared_blocks_read_per_op": 3.07,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.id, m.doc::text, COUNT(*) OVER() FROM j_entity m WHERE $1::smallint IS NOT NULL AND TRUE AND (m.doc-\u003e\u003e'tenant') = $2 ORDER BY ((m.doc-\u003e\u003e'amount')::float8) DESC NULLS LAST, m.id LIMIT 20",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 3.0758470599999996
+     }
+    ]
+   }
+  },
+  "query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.101721925,
+    "ops_per_sec": 983.0722334442648,
+    "p50_ms": 0.742,
+    "p95_ms": 2.164,
+    "p99_ms": 2.948,
+    "max_ms": 12.295
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.41987825000000006,
+    "container_cpu_ms_per_op": 0.99029,
+    "shared_blocks_hit_per_op": 304.25,
+    "shared_blocks_read_per_op": 0.12,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.id, m.doc::text, COUNT(*) OVER() FROM j_entity m WHERE $1::smallint IS NOT NULL AND TRUE AND (m.doc-\u003e\u003e'status') = $2 AND m.doc @\u003e $3::jsonb ORDER BY ((m.doc-\u003e\u003e'due_at')::bigint) ASC, m.id LIMIT 20",
+      "calls_per_op": 1,
+      "rows_per_op": 18.47,
+      "exec_ms_per_op": 0.41987825000000006
+     }
+    ]
+   }
+  },
+  "query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 1.403125879,
+    "ops_per_sec": 71.26944310318717,
+    "p50_ms": 13.943,
+    "p95_ms": 15.037,
+    "p99_ms": 16.59,
+    "max_ms": 16.882
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 13.386342310000002,
+    "container_cpu_ms_per_op": 37.3056,
+    "shared_blocks_hit_per_op": 6241,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.id, m.doc::text, COUNT(*) OVER() FROM j_entity m WHERE $1::smallint IS NOT NULL AND TRUE AND ((m.doc-\u003e\u003e'x001')::bigint) \u003e= $2 ORDER BY ((m.doc-\u003e\u003e'x001')::bigint) DESC NULLS LAST, m.id LIMIT 20",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 13.386342310000002
+     }
+    ]
+   }
+  },
+  "query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.377595199,
+    "ops_per_sec": 264.8338757082555,
+    "p50_ms": 1.036,
+    "p95_ms": 28.412,
+    "p99_ms": 29.188,
+    "max_ms": 29.977
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 3.0853615299999984,
+    "container_cpu_ms_per_op": 3.6627199999999998,
+    "shared_blocks_hit_per_op": 783.86,
+    "shared_blocks_read_per_op": 0.98,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.id, m.doc::text, COUNT(*) OVER() FROM j_entity m WHERE $1::smallint IS NOT NULL AND TRUE AND m.doc @\u003e $2::jsonb AND ((m.doc-\u003e\u003e'x001')::bigint) \u003e= $3 ORDER BY m.id LIMIT 20",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 3.0853615299999984
+     }
+    ]
+   }
+  },
+  "rebuild": {
+   "status": "UNSUPPORTED",
+   "detail": "0 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 0,
+    "seconds": 0,
+    "ops_per_sec": 0,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+   }
+  },
+  "unset-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.04931388,
+    "ops_per_sec": 6083.479945200013,
+    "p50_ms": 0.161,
+    "p95_ms": 0.223,
+    "p99_ms": 0.251,
+    "max_ms": 0.307
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 1286.5333333333333,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.056108503333333344,
+    "container_cpu_ms_per_op": 0.23562000000000002,
+    "shared_blocks_hit_per_op": 23.503333333333334,
+    "shared_blocks_read_per_op": 0.06,
+    "shared_blocks_dirtied_per_op": 1.05,
+    "sql": [
+     {
+      "query": "UPDATE j_entity SET doc = (doc || $2::jsonb) - $3::text[] WHERE id = $1",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.056108503333333344
+     }
+    ]
+   }
+  },
+  "update-1-bound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.089218126,
+    "ops_per_sec": 5604.2423486904445,
+    "p50_ms": 0.155,
+    "p95_ms": 0.31,
+    "p99_ms": 0.456,
+    "max_ms": 1.115
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 1339.984,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.06352033000000003,
+    "container_cpu_ms_per_op": 0.187198,
+    "shared_blocks_hit_per_op": 22.5,
+    "shared_blocks_read_per_op": 0.9,
+    "shared_blocks_dirtied_per_op": 3.696,
+    "sql": [
+     {
+      "query": "UPDATE j_entity SET doc = (doc || $2::jsonb) - $3::text[] WHERE id = $1",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.06352033000000003
+     }
+    ]
+   }
+  },
+  "update-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.084843704,
+    "ops_per_sec": 5893.1891988119705,
+    "p50_ms": 0.165,
+    "p95_ms": 0.225,
+    "p99_ms": 0.281,
+    "max_ms": 0.52
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 1320.992,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.05814141999999994,
+    "container_cpu_ms_per_op": 0.176034,
+    "shared_blocks_hit_per_op": 23.168,
+    "shared_blocks_read_per_op": 0.386,
+    "shared_blocks_dirtied_per_op": 2.07,
+    "sql": [
+     {
+      "query": "UPDATE j_entity SET doc = (doc || $2::jsonb) - $3::text[] WHERE id = $1",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.05814141999999994
+     }
+    ]
+   }
+  },
+  "update-20": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.057585432,
+    "ops_per_sec": 5209.650940883798,
+    "p50_ms": 0.172,
+    "p95_ms": 0.273,
+    "p99_ms": 0.324,
+    "max_ms": 0.416
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 1503.8133333333333,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.056550393333333324,
+    "container_cpu_ms_per_op": 0.24132333333333336,
+    "shared_blocks_hit_per_op": 23.446666666666665,
+    "shared_blocks_read_per_op": 0.07,
+    "shared_blocks_dirtied_per_op": 1.1,
+    "sql": [
+     {
+      "query": "UPDATE j_entity SET doc = (doc || $2::jsonb) - $3::text[] WHERE id = $1",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.056550393333333324
+     }
+    ]
+   }
+  },
+  "update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.085329418,
+    "ops_per_sec": 5859.6438569404045,
+    "p50_ms": 0.151,
+    "p95_ms": 0.267,
+    "p99_ms": 0.323,
+    "max_ms": 0.391
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1,
+    "modified_rows_by_table_per_op": {
+     "j_entity": 1
+    },
+    "wal_bytes_per_op": 1371.232,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.051678406,
+    "container_cpu_ms_per_op": 0.175548,
+    "shared_blocks_hit_per_op": 23.288,
+    "shared_blocks_read_per_op": 0.152,
+    "shared_blocks_dirtied_per_op": 1.352,
+    "sql": [
+     {
+      "query": "UPDATE j_entity SET doc = (doc || $2::jsonb) - $3::text[] WHERE id = $1",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.051678406
+     }
+    ]
+   }
+  }
+ },
+ "verification": {
+  "point_reads": 21604,
+  "queries": 15,
+  "export_entities": 101200,
+  "mismatches": 0
+ },
+ "container_memory_peak_bytes": 390701056
+}
