@@ -251,6 +251,8 @@ func main() {
 		err = runCorrectness(ctx, os.Args[2:])
 	case "bench":
 		err = runBench(ctx, os.Args[2:])
+	case "report":
+		err = runReport(ctx, os.Args[2:])
 	case "prepare":
 		err = runPrepare(ctx, os.Args[2:])
 	default:

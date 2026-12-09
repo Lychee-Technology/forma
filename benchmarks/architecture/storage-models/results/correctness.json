@@ -1,0 +1,2209 @@
+[
+ {
+  "candidate": "A-prod",
+  "scenario": "load: sampled point reads",
+  "status": "PASS",
+  "detail": "200 rows"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "load: full export parity",
+  "status": "UNSUPPORTED",
+  "detail": "export is not measured at this layer"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: second entity",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: duplicate row id is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: taken unique key is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: bound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: unbound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: omitted attributes are kept",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "unset: bound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "unset: unbound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "unset: attribute that is already absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: set an attribute that was unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: move unique key onto a taken value is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: move unique key onto a free value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "delete: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: row id and unique key are reusable after delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "delete: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "update: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: for shape scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "list: replace with three elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "list: replace with fewer elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "list: present empty list is kept distinct from absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "list: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "object array: replace",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "object array: element with a missing field",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "object array: unset",
+  "status": "REFUSED",
+  "detail": "failed to validate update of ent/019b76da-afd3-7a10-9148-30ebeae16f7d: check update operators: update operator 0: unset names 'items', an array of objects in schema 'ent': unset removes one scalar or list attribute, not an array of objects: invalid input"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: for exactness scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bigint in a bound bigint column: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bigint in a bound bigint column: MinInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bigint unbound: 2^53",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bigint unbound: 2^53+1",
+  "status": "REFUSED",
+  "detail": "failed to validate update of ent/019b76da-afd4-7c41-a669-3fc75216fc23: check updates: convert value for attribute 'x001': invalid value for attribute 'x001' (attrID=18): bigint value 9007199254740993 does not fit eav_data.value_numeric, which keeps only its float64 image 9007199254740992 (allowed [-9007199254740992, 9007199254740992], where the image is exact): invalid input"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bigint unbound: MaxInt64",
+  "status": "REFUSED",
+  "detail": "failed to validate update of ent/019b76da-afd4-7c41-a669-3fc75216fc23: check updates: convert value for attribute 'x001': invalid value for attribute 'x001' (attrID=18): bigint value 9223372036854775807 does not fit eav_data.value_numeric, which keeps only its float64 image 9223372036854775808 (allowed [-9007199254740992, 9007199254740992], where the image is exact): invalid input"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bigint unbound: negative",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "numeric bound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "numeric bound: 1e-300",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "numeric unbound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "numeric unbound: 123456789.123456789",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "numeric unbound: 1e-7",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "numeric unbound: 1.7976931348623157e308",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "datetime bound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "datetime bound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "datetime unbound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "datetime unbound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bool unbound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "bool bound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "text: empty string",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "text: unicode, quotes and backslash",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "text bound: unicode",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "atomic batch: all created",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "atomic batch: a conflict on the last entity creates none",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "create: for concurrency scenario",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "concurrent writers on different attributes of one row",
+  "status": "PASS",
+  "detail": "8 writers x 20 updates, no update lost"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "query: indexed-eq-range-sort",
+  "status": "PASS",
+  "detail": "394 matches"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "query: indexed-eq-sort-desc",
+  "status": "PASS",
+  "detail": "20 matches"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "query: unindexed-two-attributes",
+  "status": "PASS",
+  "detail": "1 matches"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "query: mixed-bound-and-unbound",
+  "status": "PASS",
+  "detail": "2 matches"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "query: unindexed-range-sort",
+  "status": "PASS",
+  "detail": "17 matches"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "after writes: full export parity",
+  "status": "UNSUPPORTED",
+  "detail": "export is not measured at this layer"
+ },
+ {
+  "candidate": "A-prod",
+  "scenario": "projection: binding change and drift scenarios",
+  "status": "UNSUPPORTED",
+  "detail": "a binding change at this layer goes through apply-schema, which refuses EAV-to-bound promotion until #742 lands"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "load: sampled point reads",
+  "status": "PASS",
+  "detail": "200 rows"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "load: full export parity",
+  "status": "PASS",
+  "detail": "2000 entities identical"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: second entity",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: duplicate row id is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: taken unique key is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: bound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: unbound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: omitted attributes are kept",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "unset: bound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "unset: unbound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "unset: attribute that is already absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: set an attribute that was unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: move unique key onto a taken value is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: move unique key onto a free value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "delete: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: row id and unique key are reusable after delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "delete: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "update: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: for shape scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "list: replace with three elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "list: replace with fewer elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "list: present empty list is kept distinct from absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "list: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "object array: replace",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "object array: element with a missing field",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "object array: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: for exactness scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bigint in a bound bigint column: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bigint in a bound bigint column: MinInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bigint unbound: 2^53",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bigint unbound: 2^53+1",
+  "status": "MISMATCH",
+  "detail": "row 019b76da-afd4-7c41-a669-3fc75216fc23: oracle x001=bigint:9007199254740993; store x001=bigint:9007199254740992"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bigint unbound: MaxInt64",
+  "status": "MISMATCH",
+  "detail": "row 019b76da-afd4-7c41-a669-3fc75216fc23: oracle x001=bigint:9223372036854775807; store x001=bigint:-9223372036854775808"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bigint unbound: negative",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "numeric bound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "numeric bound: 1e-300",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "numeric unbound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "numeric unbound: 123456789.123456789",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "numeric unbound: 1e-7",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "numeric unbound: 1.7976931348623157e308",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "datetime bound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "datetime bound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "datetime unbound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "datetime unbound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bool unbound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "bool bound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "text: empty string",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "text: unicode, quotes and backslash",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "text bound: unicode",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "atomic batch: all created",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "atomic batch: a conflict on the last entity creates none",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "create: for concurrency scenario",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "concurrent writers on different attributes of one row",
+  "status": "PASS",
+  "detail": "8 writers x 20 updates, no update lost"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "query: indexed-eq-range-sort",
+  "status": "PASS",
+  "detail": "394 matches"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "query: indexed-eq-sort-desc",
+  "status": "PASS",
+  "detail": "20 matches"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "query: unindexed-two-attributes",
+  "status": "PASS",
+  "detail": "1 matches"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "query: mixed-bound-and-unbound",
+  "status": "PASS",
+  "detail": "2 matches"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "query: unindexed-range-sort",
+  "status": "PASS",
+  "detail": "17 matches"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "after writes: full export parity",
+  "status": "PASS",
+  "detail": "2006 entities identical"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: no disagreement before any binding change",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: promote keeps every sampled row",
+  "status": "PASS",
+  "detail": "4012 rows written; "
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: query on the promoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: write to the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: unset the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: no disagreement after promotion and writes",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: demote keeps every sampled row",
+  "status": "PASS",
+  "detail": "4010 rows written; "
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "projection: query on the demoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "drift: the candidate's own check detects it",
+  "status": "PASS",
+  "detail": "1 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "drift: point read returns the authoritative value",
+  "status": "MISMATCH",
+  "detail": "row 019b76da-a81e-727e-9837-79cc63e06fc7: oracle status=text:\"new\"; store status=text:\"stale\""
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "drift: indexed query is not affected",
+  "status": "PASS",
+  "detail": "oracle total 0, store total 0"
+ },
+ {
+  "candidate": "A-slice",
+  "scenario": "drift: rebuild from the authority",
+  "status": "UNSUPPORTED",
+  "detail": "the bound column is the only authoritative copy; there is nothing to rebuild it from"
+ },
+ {
+  "candidate": "B",
+  "scenario": "load: sampled point reads",
+  "status": "PASS",
+  "detail": "200 rows"
+ },
+ {
+  "candidate": "B",
+  "scenario": "load: full export parity",
+  "status": "PASS",
+  "detail": "2000 entities identical"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: second entity",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: duplicate row id is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: taken unique key is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: bound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: unbound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: omitted attributes are kept",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "unset: bound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "unset: unbound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "unset: attribute that is already absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: set an attribute that was unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: move unique key onto a taken value is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: move unique key onto a free value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "delete: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: row id and unique key are reusable after delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "delete: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "update: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: for shape scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "list: replace with three elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "list: replace with fewer elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "list: present empty list is kept distinct from absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "list: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "object array: replace",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "object array: element with a missing field",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "object array: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: for exactness scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bigint in a bound bigint column: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bigint in a bound bigint column: MinInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bigint unbound: 2^53",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bigint unbound: 2^53+1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bigint unbound: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bigint unbound: negative",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "numeric bound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "numeric bound: 1e-300",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "numeric unbound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "numeric unbound: 123456789.123456789",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "numeric unbound: 1e-7",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "numeric unbound: 1.7976931348623157e308",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "datetime bound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "datetime bound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "datetime unbound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "datetime unbound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bool unbound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "bool bound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "text: empty string",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "text: unicode, quotes and backslash",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "text bound: unicode",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "atomic batch: all created",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "atomic batch: a conflict on the last entity creates none",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "create: for concurrency scenario",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "concurrent writers on different attributes of one row",
+  "status": "PASS",
+  "detail": "8 writers x 20 updates, no update lost"
+ },
+ {
+  "candidate": "B",
+  "scenario": "query: indexed-eq-range-sort",
+  "status": "PASS",
+  "detail": "394 matches"
+ },
+ {
+  "candidate": "B",
+  "scenario": "query: indexed-eq-sort-desc",
+  "status": "PASS",
+  "detail": "20 matches"
+ },
+ {
+  "candidate": "B",
+  "scenario": "query: unindexed-two-attributes",
+  "status": "PASS",
+  "detail": "1 matches"
+ },
+ {
+  "candidate": "B",
+  "scenario": "query: mixed-bound-and-unbound",
+  "status": "PASS",
+  "detail": "2 matches"
+ },
+ {
+  "candidate": "B",
+  "scenario": "query: unindexed-range-sort",
+  "status": "PASS",
+  "detail": "17 matches"
+ },
+ {
+  "candidate": "B",
+  "scenario": "after writes: full export parity",
+  "status": "PASS",
+  "detail": "2006 entities identical"
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: no disagreement before any binding change",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: promote keeps every sampled row",
+  "status": "PASS",
+  "detail": "2006 rows written; "
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: query on the promoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: write to the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: unset the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: no disagreement after promotion and writes",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: demote keeps every sampled row",
+  "status": "PASS",
+  "detail": "2005 rows written; "
+ },
+ {
+  "candidate": "B",
+  "scenario": "projection: query on the demoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "B",
+  "scenario": "drift: the candidate's own check detects it",
+  "status": "PASS",
+  "detail": "1 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "B",
+  "scenario": "drift: point read returns the authoritative value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "B",
+  "scenario": "drift: indexed query is not affected",
+  "status": "MISMATCH",
+  "detail": "oracle total 0, store total 1"
+ },
+ {
+  "candidate": "B",
+  "scenario": "drift: rebuild from the authority removes it",
+  "status": "PASS",
+  "detail": "1 rows rewritten, 0 disagreeing values left, oracle total 0, store total 0"
+ },
+ {
+  "candidate": "C",
+  "scenario": "load: sampled point reads",
+  "status": "PASS",
+  "detail": "200 rows"
+ },
+ {
+  "candidate": "C",
+  "scenario": "load: full export parity",
+  "status": "PASS",
+  "detail": "2000 entities identical"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: second entity",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: duplicate row id is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: taken unique key is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: bound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: unbound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: omitted attributes are kept",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "unset: bound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "unset: unbound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "unset: attribute that is already absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: set an attribute that was unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: move unique key onto a taken value is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: move unique key onto a free value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "delete: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: row id and unique key are reusable after delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "delete: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "update: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: for shape scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "list: replace with three elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "list: replace with fewer elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "list: present empty list is kept distinct from absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "list: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "object array: replace",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "object array: element with a missing field",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "object array: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: for exactness scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bigint in a bound bigint column: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bigint in a bound bigint column: MinInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bigint unbound: 2^53",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bigint unbound: 2^53+1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bigint unbound: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bigint unbound: negative",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "numeric bound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "numeric bound: 1e-300",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "numeric unbound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "numeric unbound: 123456789.123456789",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "numeric unbound: 1e-7",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "numeric unbound: 1.7976931348623157e308",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "datetime bound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "datetime bound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "datetime unbound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "datetime unbound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bool unbound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "bool bound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "text: empty string",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "text: unicode, quotes and backslash",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "text bound: unicode",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "atomic batch: all created",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "atomic batch: a conflict on the last entity creates none",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "create: for concurrency scenario",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "concurrent writers on different attributes of one row",
+  "status": "PASS",
+  "detail": "8 writers x 20 updates, no update lost"
+ },
+ {
+  "candidate": "C",
+  "scenario": "query: indexed-eq-range-sort",
+  "status": "PASS",
+  "detail": "394 matches"
+ },
+ {
+  "candidate": "C",
+  "scenario": "query: indexed-eq-sort-desc",
+  "status": "PASS",
+  "detail": "20 matches"
+ },
+ {
+  "candidate": "C",
+  "scenario": "query: unindexed-two-attributes",
+  "status": "PASS",
+  "detail": "1 matches"
+ },
+ {
+  "candidate": "C",
+  "scenario": "query: mixed-bound-and-unbound",
+  "status": "PASS",
+  "detail": "2 matches"
+ },
+ {
+  "candidate": "C",
+  "scenario": "query: unindexed-range-sort",
+  "status": "PASS",
+  "detail": "17 matches"
+ },
+ {
+  "candidate": "C",
+  "scenario": "after writes: full export parity",
+  "status": "PASS",
+  "detail": "2006 entities identical"
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: no disagreement before any binding change",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: promote keeps every sampled row",
+  "status": "PASS",
+  "detail": "2006 rows written; "
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: query on the promoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: write to the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: unset the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: no disagreement after promotion and writes",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: demote keeps every sampled row",
+  "status": "PASS",
+  "detail": "2005 rows written; "
+ },
+ {
+  "candidate": "C",
+  "scenario": "projection: query on the demoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "C",
+  "scenario": "drift: the candidate's own check detects it",
+  "status": "PASS",
+  "detail": "1 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "C",
+  "scenario": "drift: point read returns the authoritative value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C",
+  "scenario": "drift: indexed query is not affected",
+  "status": "MISMATCH",
+  "detail": "oracle total 0, store total 1"
+ },
+ {
+  "candidate": "C",
+  "scenario": "drift: rebuild from the authority removes it",
+  "status": "PASS",
+  "detail": "1 rows rewritten, 0 disagreeing values left, oracle total 0, store total 0"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "load: sampled point reads",
+  "status": "PASS",
+  "detail": "200 rows"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "load: full export parity",
+  "status": "PASS",
+  "detail": "2000 entities identical"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: second entity",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: duplicate row id is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: taken unique key is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: bound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: unbound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: omitted attributes are kept",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "unset: bound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "unset: unbound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "unset: attribute that is already absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: set an attribute that was unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: move unique key onto a taken value is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: move unique key onto a free value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "delete: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: row id and unique key are reusable after delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "delete: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "update: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: for shape scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "list: replace with three elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "list: replace with fewer elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "list: present empty list is kept distinct from absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "list: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "object array: replace",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "object array: element with a missing field",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "object array: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: for exactness scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bigint in a bound bigint column: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bigint in a bound bigint column: MinInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bigint unbound: 2^53",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bigint unbound: 2^53+1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bigint unbound: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bigint unbound: negative",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "numeric bound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "numeric bound: 1e-300",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "numeric unbound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "numeric unbound: 123456789.123456789",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "numeric unbound: 1e-7",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "numeric unbound: 1.7976931348623157e308",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "datetime bound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "datetime bound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "datetime unbound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "datetime unbound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bool unbound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "bool bound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "text: empty string",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "text: unicode, quotes and backslash",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "text bound: unicode",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "atomic batch: all created",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "atomic batch: a conflict on the last entity creates none",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "create: for concurrency scenario",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "concurrent writers on different attributes of one row",
+  "status": "PASS",
+  "detail": "8 writers x 20 updates, no update lost"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "query: indexed-eq-range-sort",
+  "status": "PASS",
+  "detail": "394 matches"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "query: indexed-eq-sort-desc",
+  "status": "PASS",
+  "detail": "20 matches"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "query: unindexed-two-attributes",
+  "status": "PASS",
+  "detail": "1 matches"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "query: mixed-bound-and-unbound",
+  "status": "PASS",
+  "detail": "2 matches"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "query: unindexed-range-sort",
+  "status": "PASS",
+  "detail": "17 matches"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "after writes: full export parity",
+  "status": "PASS",
+  "detail": "2006 entities identical"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: no disagreement before any binding change",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: promote keeps every sampled row",
+  "status": "PASS",
+  "detail": "0 rows written; "
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: query on the promoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: write to the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: unset the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: no disagreement after promotion and writes",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: demote keeps every sampled row",
+  "status": "PASS",
+  "detail": "0 rows written; "
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "projection: query on the demoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "C-expr",
+  "scenario": "drift: inject a disagreeing second copy",
+  "status": "UNSUPPORTED",
+  "detail": "this candidate keeps one copy of each value"
+ },
+ {
+  "candidate": "J",
+  "scenario": "load: sampled point reads",
+  "status": "PASS",
+  "detail": "200 rows"
+ },
+ {
+  "candidate": "J",
+  "scenario": "load: full export parity",
+  "status": "PASS",
+  "detail": "2000 entities identical"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: second entity",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: duplicate row id is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: taken unique key is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: bound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: unbound scalar",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: omitted attributes are kept",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "unset: bound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "unset: unbound attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "unset: attribute that is already absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: set an attribute that was unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: move unique key onto a taken value is a conflict",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: move unique key onto a free value",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "delete: missing row is not found",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: row id and unique key are reusable after delete",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "delete: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "update: loaded row",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: for shape scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "list: replace with three elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "list: replace with fewer elements",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "list: present empty list is kept distinct from absent",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "list: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "object array: replace",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "object array: element with a missing field",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "object array: unset",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: for exactness scenarios",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bigint in a bound bigint column: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bigint in a bound bigint column: MinInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bigint unbound: 2^53",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bigint unbound: 2^53+1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bigint unbound: MaxInt64",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bigint unbound: negative",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "numeric bound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "numeric bound: 1e-300",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "numeric unbound: 0.1",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "numeric unbound: 123456789.123456789",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "numeric unbound: 1e-7",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "numeric unbound: 1.7976931348623157e308",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "datetime bound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "datetime bound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "datetime unbound: 9999-12-31T23:59:59.999Z",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "datetime unbound: before 1970",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bool unbound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "bool bound: false",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "text: empty string",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "text: unicode, quotes and backslash",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "text bound: unicode",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "atomic batch: all created",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "atomic batch: a conflict on the last entity creates none",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "create: for concurrency scenario",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "concurrent writers on different attributes of one row",
+  "status": "PASS",
+  "detail": "8 writers x 20 updates, no update lost"
+ },
+ {
+  "candidate": "J",
+  "scenario": "query: indexed-eq-range-sort",
+  "status": "PASS",
+  "detail": "394 matches"
+ },
+ {
+  "candidate": "J",
+  "scenario": "query: indexed-eq-sort-desc",
+  "status": "PASS",
+  "detail": "20 matches"
+ },
+ {
+  "candidate": "J",
+  "scenario": "query: unindexed-two-attributes",
+  "status": "PASS",
+  "detail": "1 matches"
+ },
+ {
+  "candidate": "J",
+  "scenario": "query: mixed-bound-and-unbound",
+  "status": "PASS",
+  "detail": "2 matches"
+ },
+ {
+  "candidate": "J",
+  "scenario": "query: unindexed-range-sort",
+  "status": "PASS",
+  "detail": "17 matches"
+ },
+ {
+  "candidate": "J",
+  "scenario": "after writes: full export parity",
+  "status": "PASS",
+  "detail": "2006 entities identical"
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: no disagreement before any binding change",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: promote keeps every sampled row",
+  "status": "PASS",
+  "detail": "0 rows written; "
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: query on the promoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: write to the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: unset the promoted attribute",
+  "status": "PASS"
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: no disagreement after promotion and writes",
+  "status": "PASS",
+  "detail": "0 disagreeing values, err \u003cnil\u003e"
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: demote keeps every sampled row",
+  "status": "PASS",
+  "detail": "0 rows written; "
+ },
+ {
+  "candidate": "J",
+  "scenario": "projection: query on the demoted attribute",
+  "status": "PASS",
+  "detail": "oracle total 1003, store total 1003"
+ },
+ {
+  "candidate": "J",
+  "scenario": "drift: inject a disagreeing second copy",
+  "status": "UNSUPPORTED",
+  "detail": "this candidate keeps one copy of each value"
+ }
+]
