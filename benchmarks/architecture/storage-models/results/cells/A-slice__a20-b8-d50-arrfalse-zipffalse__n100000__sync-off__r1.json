@@ -1,0 +1,1321 @@
+{
+ "candidate": "A-slice",
+ "spec": {
+  "attrs": 20,
+  "bound": 8,
+  "density": 0.5,
+  "arrays": false,
+  "zipf": false
+ },
+ "entities": 100000,
+ "repetition": 1,
+ "synchronous_commit": "off",
+ "seed": 956,
+ "started_at": "2026-12-09T06:44:52Z",
+ "load_seconds": 20.817504892,
+ "sizes": [
+  {
+   "table": "change_log",
+   "rows": 100000,
+   "heap_bytes": 7143424,
+   "toast_bytes": 0,
+   "index_bytes": 13721600,
+   "total_bytes": 20897792
+  },
+  {
+   "table": "eav_data",
+   "rows": 899606,
+   "heap_bytes": 57802752,
+   "toast_bytes": 8192,
+   "index_bytes": 105725952,
+   "total_bytes": 163577856
+  },
+  {
+   "table": "entity_main",
+   "rows": 100000,
+   "heap_bytes": 13434880,
+   "toast_bytes": 8192,
+   "index_bytes": 62816256,
+   "total_bytes": 76292096
+  },
+  {
+   "table": "entity_main_publication",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "entity_main_publication_epoch",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 0,
+   "index_bytes": 16384,
+   "total_bytes": 57344
+  },
+  {
+   "table": "entity_main_unique_key",
+   "rows": 100000,
+   "heap_bytes": 7733248,
+   "toast_bytes": 8192,
+   "index_bytes": 12263424,
+   "total_bytes": 20037632
+  },
+  {
+   "table": "entity_main_unique_key_state",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "schema_registry",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 32768,
+   "total_bytes": 81920
+  },
+  {
+   "table": "schema_registry_generation",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "schema_registry_generation_attr",
+   "rows": 20,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  }
+ ],
+ "workloads": {
+  "batch-create-50": {
+   "status": "OK",
+   "latency": {
+    "ops": 20,
+    "seconds": 0.620762621,
+    "ops_per_sec": 32.21843475011682,
+    "p50_ms": 31.004,
+    "p95_ms": 33.932,
+    "p99_ms": 34.29,
+    "max_ms": 34.29
+   },
+   "server": {
+    "statements_per_op": 251,
+    "modified_rows_per_op": 600.6500000000001,
+    "modified_rows_by_table_per_op": {
+     "change_log": 50,
+     "eav_data": 450.65000000000003,
+     "entity_main": 50,
+     "entity_main_unique_key": 50
+    },
+    "wal_bytes_per_op": 227718.8,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 7.559002350000001,
+    "container_cpu_ms_per_op": 18.92325,
+    "shared_blocks_hit_per_op": 4451.25,
+    "shared_blocks_read_per_op": 3.2,
+    "shared_blocks_dirtied_per_op": 16.95,
+    "sql": [
+     {
+      "query": "INSERT INTO entity_main (ltbase_schema_id, ltbase_row_id, ltbase_created_at, ltbase_updated_at, text_01, text_02, bigint_01, double_01, text_03, uuid_01, integer_01, smallint_01) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (ltbase_schema_id, ltbase_row_id) DO NOTHING",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 2.0557940000000015
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54)",
+      "calls_per_op": 15,
+      "rows_per_op": 135,
+      "exec_ms_per_op": 1.1855198
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60)",
+      "calls_per_op": 11.95,
+      "rows_per_op": 119.5,
+      "exec_ms_per_op": 0.9968123499999997
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.7734685499999994
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48)",
+      "calls_per_op": 11.1,
+      "rows_per_op": 88.8,
+      "exec_ms_per_op": 0.7613074500000002
+     },
+     {
+      "query": "INSERT INTO entity_main_unique_key (ltbase_schema_id, key_id, key_value, ltbase_row_id)\nSELECT $1::smallint, 1::smallint, u.v, u.r FROM unnest($2::text[], $3::uuid[]) WITH ORDINALITY AS u(v, r, n)\nORDER BY u.n\nON CONFLICT (ltbase_schema_id, key_id, key_value) DO NOTHING",
+      "calls_per_op": 1,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.539997
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66)",
+      "calls_per_op": 5.1,
+      "rows_per_op": 56.1,
+      "exec_ms_per_op": 0.43593535
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42)",
+      "calls_per_op": 5.35,
+      "rows_per_op": 37.45,
+      "exec_ms_per_op": 0.3451865499999999
+     },
+     {
+      "query": "SELECT COALESCE(MAX(changed_at), 0) FROM change_log WHERE schema_id = $1 AND row_id = $2",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.26752290000000056
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 50,
+      "rows_per_op": 50,
+      "exec_ms_per_op": 0.08161870000000003
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66), ($67, $68, $69, $70, $71, $72)",
+      "calls_per_op": 0.8,
+      "rows_per_op": 9.6,
+      "exec_ms_per_op": 0.07679615
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36)",
+      "calls_per_op": 0.7,
+      "rows_per_op": 4.2,
+      "exec_ms_per_op": 0.039043549999999996
+     }
+    ]
+   }
+  },
+  "cold:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 200,
+    "seconds": 0.100663451,
+    "ops_per_sec": 1986.818433236508,
+    "p50_ms": 0.477,
+    "p95_ms": 0.724,
+    "p99_ms": 0.885,
+    "max_ms": 5.476
+   }
+  },
+  "cold:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.366244921,
+    "ops_per_sec": 13.652066454185722,
+    "p50_ms": 67.51,
+    "p95_ms": 102.446,
+    "p99_ms": 102.446,
+    "max_ms": 102.446
+   }
+  },
+  "cold:query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.030437901,
+    "ops_per_sec": 164.268883061286,
+    "p50_ms": 6.039,
+    "p95_ms": 6.929,
+    "p99_ms": 6.929,
+    "max_ms": 6.929
+   }
+  },
+  "cold:query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.014615572,
+    "ops_per_sec": 342.1008770645446,
+    "p50_ms": 2.49,
+    "p95_ms": 3.961,
+    "p99_ms": 3.961,
+    "max_ms": 3.961
+   }
+  },
+  "cold:query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.126911449,
+    "ops_per_sec": 39.39754875858363,
+    "p50_ms": 21.674,
+    "p95_ms": 41.253,
+    "p99_ms": 41.253,
+    "max_ms": 41.253
+   }
+  },
+  "cold:query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.035395636,
+    "ops_per_sec": 141.26035198237432,
+    "p50_ms": 6.177,
+    "p95_ms": 9.603,
+    "p99_ms": 9.603,
+    "max_ms": 9.603
+   }
+  },
+  "concurrent-16:all": {
+   "status": "OK",
+   "detail": "0 failed operations (aborts or errors)",
+   "latency": {
+    "ops": 20801,
+    "seconds": 20.082597937,
+    "ops_per_sec": 1035.772366964357,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+   }
+  },
+  "concurrent-16:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 14563,
+    "seconds": 20.082597937,
+    "ops_per_sec": 725.1551838902903,
+    "p50_ms": 0.613,
+    "p95_ms": 4.453,
+    "p99_ms": 8.194,
+    "max_ms": 31.911
+   }
+  },
+  "concurrent-16:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 2079,
+    "seconds": 20.082597937,
+    "ops_per_sec": 103.52246290653805,
+    "p50_ms": 123.223,
+    "p95_ms": 226.433,
+    "p99_ms": 269.15,
+    "max_ms": 401.331
+   }
+  },
+  "concurrent-16:update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 4159,
+    "seconds": 20.082597937,
+    "ops_per_sec": 207.0947201675285,
+    "p50_ms": 6.074,
+    "p95_ms": 17.206,
+    "p99_ms": 23.362,
+    "max_ms": 43.702
+   }
+  },
+  "create": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.471140081,
+    "ops_per_sec": 1061.2554952632017,
+    "p50_ms": 0.931,
+    "p95_ms": 1.088,
+    "p99_ms": 1.319,
+    "max_ms": 4.671
+   },
+   "server": {
+    "statements_per_op": 6,
+    "modified_rows_per_op": 11.951999999999998,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 8.951999999999998,
+     "entity_main": 1,
+     "entity_main_unique_key": 1
+    },
+    "wal_bytes_per_op": 4723.136,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.18963101000000004,
+    "container_cpu_ms_per_op": 0.576904,
+    "shared_blocks_hit_per_op": 88.42400000000002,
+    "shared_blocks_read_per_op": 0.44799999999999995,
+    "shared_blocks_dirtied_per_op": 0.8220000000000001,
+    "sql": [
+     {
+      "query": "INSERT INTO entity_main (ltbase_schema_id, ltbase_row_id, ltbase_created_at, ltbase_updated_at, text_01, text_02, bigint_01, double_01, text_03, uuid_01, integer_01, smallint_01) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (ltbase_schema_id, ltbase_row_id) DO NOTHING",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.04672785399999999
+     },
+     {
+      "query": "INSERT INTO entity_main_unique_key (ltbase_schema_id, key_id, key_value, ltbase_row_id)\nSELECT $1::smallint, $4::smallint, u.v, u.r FROM unnest($2::text[], $3::uuid[]) WITH ORDINALITY AS u(v, r, n)\nORDER BY u.n\nON CONFLICT (ltbase_schema_id, key_id, key_value) DO NOTHING",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.030209117999999997
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54)",
+      "calls_per_op": 0.31,
+      "rows_per_op": 2.79,
+      "exec_ms_per_op": 0.02760398400000002
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60)",
+      "calls_per_op": 0.238,
+      "rows_per_op": 2.38,
+      "exec_ms_per_op": 0.023644580000000002
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48)",
+      "calls_per_op": 0.254,
+      "rows_per_op": 2.032,
+      "exec_ms_per_op": 0.021166574000000007
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.015774184000000004
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66)",
+      "calls_per_op": 0.072,
+      "rows_per_op": 0.792,
+      "exec_ms_per_op": 0.007236236000000001
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42)",
+      "calls_per_op": 0.094,
+      "rows_per_op": 0.658,
+      "exec_ms_per_op": 0.006458515999999998
+     },
+     {
+      "query": "SELECT COALESCE(MAX(changed_at), $3) FROM change_log WHERE schema_id = $1 AND row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.005753673999999995
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66), ($67, $68, $69, $70, $71, $72)",
+      "calls_per_op": 0.018,
+      "rows_per_op": 0.216,
+      "exec_ms_per_op": 0.002183876
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0018826120000000027
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36)",
+      "calls_per_op": 0.014,
+      "rows_per_op": 0.084,
+      "exec_ms_per_op": 0.0009898020000000001
+     }
+    ]
+   }
+  },
+  "delete": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.16454656,
+    "ops_per_sec": 1823.192171261435,
+    "p50_ms": 0.523,
+    "p95_ms": 0.631,
+    "p99_ms": 0.884,
+    "max_ms": 1.58
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 11.95,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 8.95,
+     "entity_main": 1,
+     "entity_main_unique_key": 1
+    },
+    "wal_bytes_per_op": 1065.2533333333333,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.046542669999999994,
+    "container_cpu_ms_per_op": 0.3831466666666667,
+    "shared_blocks_hit_per_op": 35.120000000000005,
+    "shared_blocks_read_per_op": 0.04666666666666666,
+    "shared_blocks_dirtied_per_op": 0.14666666666666667,
+    "sql": [
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.016120703333333326
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 8.95,
+      "exec_ms_per_op": 0.013102670000000005
+     },
+     {
+      "query": "DELETE FROM entity_main WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.008683293333333333
+     },
+     {
+      "query": "DELETE FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0070156833333333305
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.00162032
+     }
+    ]
+   }
+  },
+  "demote": {
+   "status": "OK",
+   "detail": "201830 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 4.770142377,
+    "ops_per_sec": 0.20963734852478597,
+    "p50_ms": 4770.142,
+    "p95_ms": 4770.142,
+    "p99_ms": 4770.142,
+    "max_ms": 4770.142
+   },
+   "server": {
+    "statements_per_op": 2,
+    "modified_rows_per_op": 201830,
+    "modified_rows_by_table_per_op": {
+     "eav_data": 100915,
+     "entity_main": 100915
+    },
+    "wal_bytes_per_op": 176427056,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 4768.25949,
+    "container_cpu_ms_per_op": 3593.281,
+    "shared_blocks_hit_per_op": 5152392,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 8080,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET \"bigint_03\" = $2 WHERE ltbase_schema_id = $1 AND \"bigint_03\" IS NOT NULL",
+      "calls_per_op": 1,
+      "rows_per_op": 100915,
+      "exec_ms_per_op": 3978.227825
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_numeric)\nSELECT ltbase_schema_id, ltbase_row_id, $2, $3, \"bigint_03\"::numeric FROM entity_main WHERE ltbase_schema_id = $1 AND \"bigint_03\" IS NOT NULL",
+      "calls_per_op": 1,
+      "rows_per_op": 100915,
+      "exec_ms_per_op": 790.031665
+     }
+    ]
+   }
+  },
+  "export": {
+   "status": "OK",
+   "detail": "101200 entities, 59126 entities/s, Parquet file 12529101 bytes",
+   "latency": {
+    "ops": 1,
+    "seconds": 1.71160249,
+    "ops_per_sec": 0.5842478062765614,
+    "p50_ms": 1711.602,
+    "p95_ms": 1711.602,
+    "p99_ms": 1711.602,
+    "max_ms": 1711.602
+   },
+   "server": {
+    "statements_per_op": 2,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 376,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 2134.392556,
+    "container_cpu_ms_per_op": 610.659,
+    "shared_blocks_hit_per_op": 33187,
+    "shared_blocks_read_per_op": 182,
+    "shared_blocks_dirtied_per_op": 1,
+    "sql": [
+     {
+      "query": "SELECT row_id, attr_id, array_indices, value_text, value_numeric, $3::bigint, $4::float8 FROM eav_data WHERE schema_id = $1 AND attr_id = ANY($2) ORDER BY row_id, attr_id, array_indices",
+      "calls_per_op": 1,
+      "rows_per_op": 913272,
+      "exec_ms_per_op": 1170.221677
+     },
+     {
+      "query": "SELECT ltbase_schema_id, ltbase_row_id, ltbase_created_at, ltbase_updated_at, ltbase_deleted_at, ltbase_created_by, ltbase_deleted_by, ltbase_updated_by, text_01, text_02, text_03, text_04, text_05, text_06, text_07, text_08, text_09, text_10, smallint_01, smallint_02, smallint_03, integer_01, integer_02, integer_03, bigint_01, bigint_02, bigint_03, double_01, double_02, double_03, uuid_01, uuid_02 FROM entity_main WHERE ltbase_schema_id = $1 ORDER BY ltbase_row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 101200,
+      "exec_ms_per_op": 964.170879
+     }
+    ]
+   }
+  },
+  "point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 2000,
+    "seconds": 0.360768391,
+    "ops_per_sec": 5543.722925548652,
+    "p50_ms": 0.172,
+    "p95_ms": 0.254,
+    "p99_ms": 0.303,
+    "max_ms": 0.457
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.04511272099999999,
+    "container_cpu_ms_per_op": 0.1141995,
+    "shared_blocks_hit_per_op": 6.8665,
+    "shared_blocks_read_per_op": 1.195,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "SELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(a.attributes_json, '[]') AS attributes_json\nFROM entity_main m\nLEFT JOIN LATERAL (\n\tSELECT JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM eav_data e\n\tWHERE e.schema_id = m.ltbase_schema_id AND e.row_id = m.ltbase_row_id\n) a ON TRUE\nWHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.04511272099999999
+     }
+    ]
+   }
+  },
+  "promote": {
+   "status": "OK",
+   "detail": "201830 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 4.691451431,
+    "ops_per_sec": 0.21315365078539167,
+    "p50_ms": 4691.451,
+    "p95_ms": 4691.451,
+    "p99_ms": 4691.451,
+    "max_ms": 4691.451
+   },
+   "server": {
+    "statements_per_op": 2,
+    "modified_rows_per_op": 201830,
+    "modified_rows_by_table_per_op": {
+     "eav_data": 100915,
+     "entity_main": 100915
+    },
+    "wal_bytes_per_op": 173689376,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 4689.272548000001,
+    "container_cpu_ms_per_op": 4021.123,
+    "shared_blocks_hit_per_op": 4466175,
+    "shared_blocks_read_per_op": 487,
+    "shared_blocks_dirtied_per_op": 12818,
+    "sql": [
+     {
+      "query": "UPDATE entity_main m SET \"bigint_03\" = e.value_numeric::bigint FROM eav_data e\nWHERE m.ltbase_schema_id = $1 AND e.schema_id = $1 AND e.row_id = m.ltbase_row_id AND e.attr_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 100915,
+      "exec_ms_per_op": 4610.982951000001
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND attr_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 100915,
+      "exec_ms_per_op": 78.289597
+     }
+    ]
+   }
+  },
+  "query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 3.457157643,
+    "ops_per_sec": 28.92549612323247,
+    "p50_ms": 35.328,
+    "p95_ms": 46.433,
+    "p99_ms": 48.476,
+    "max_ms": 51.492
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 33.700954839999994,
+    "container_cpu_ms_per_op": 34.31634,
+    "shared_blocks_hit_per_op": 64689.35,
+    "shared_blocks_read_per_op": 11.81,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND m.\"text_02\" = $2 AND m.\"bigint_01\" \u003e= $3)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND m.\"text_02\" = $2 AND m.\"bigint_01\" \u003e= $3))),\nkeys AS (SELECT a.row_id, (SELECT m.\"bigint_01\" FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 ASC, row_id LIMIT 20), eav_aggregated AS (\n\tSELECT e.row_id, JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM ordered o INNER JOIN eav_data e ON e.schema_id = $1 AND e.row_id = o.row_id GROUP BY e.row_id)\nSELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(e.attributes_json, '[]'), o.total\nFROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id\nLEFT JOIN eav_aggregated e ON e.row_id = o.row_id ORDER BY o.k0 ASC, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 33.700954839999994
+     }
+    ]
+   }
+  },
+  "query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.419000384,
+    "ops_per_sec": 238.66326575968006,
+    "p50_ms": 3.927,
+    "p95_ms": 5.611,
+    "p99_ms": 7.029,
+    "max_ms": 9.284
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 3.282662469999999,
+    "container_cpu_ms_per_op": 3.94694,
+    "shared_blocks_hit_per_op": 4679.66,
+    "shared_blocks_read_per_op": 14.52,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND m.\"text_01\" = $2)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND m.\"text_01\" = $2))),\nkeys AS (SELECT a.row_id, (SELECT m.\"double_01\" FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 DESC NULLS LAST, row_id LIMIT 20), eav_aggregated AS (\n\tSELECT e.row_id, JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM ordered o INNER JOIN eav_data e ON e.schema_id = $1 AND e.row_id = o.row_id GROUP BY e.row_id)\nSELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(e.attributes_json, '[]'), o.total\nFROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id\nLEFT JOIN eav_aggregated e ON e.row_id = o.row_id ORDER BY o.k0 DESC NULLS LAST, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 3.282662469999999
+     }
+    ]
+   }
+  },
+  "query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.155882456,
+    "ops_per_sec": 641.509009840081,
+    "p50_ms": 1.419,
+    "p95_ms": 2.161,
+    "p99_ms": 2.417,
+    "max_ms": 2.764
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.9058819199999997,
+    "container_cpu_ms_per_op": 1.45298,
+    "shared_blocks_hit_per_op": 573.8,
+    "shared_blocks_read_per_op": 1.89,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT m.ltbase_row_id AS row_id FROM entity_main m WHERE m.ltbase_schema_id = $1 AND (TRUE AND m.\"text_02\" = $2 AND EXISTS (SELECT 1 FROM eav_data x WHERE x.schema_id = m.ltbase_schema_id AND x.row_id = m.ltbase_row_id AND x.attr_id = $3 AND x.value_text = $4))\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM entity_main m WHERE m.ltbase_schema_id = cl.schema_id AND m.ltbase_row_id = cl.row_id AND (TRUE AND m.\"text_02\" = $2 AND EXISTS (SELECT 1 FROM eav_data x WHERE x.schema_id = m.ltbase_schema_id AND x.row_id = m.ltbase_row_id AND x.attr_id = $3 AND x.value_text = $4)))),\nkeys AS (SELECT a.row_id, (SELECT m.\"bigint_01\" FROM entity_main m WHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = a.row_id LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 ASC, row_id LIMIT 20), eav_aggregated AS (\n\tSELECT e.row_id, JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM ordered o INNER JOIN eav_data e ON e.schema_id = $1 AND e.row_id = o.row_id GROUP BY e.row_id)\nSELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(e.attributes_json, '[]'), o.total\nFROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id\nLEFT JOIN eav_aggregated e ON e.row_id = o.row_id ORDER BY o.k0 ASC, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 18.47,
+      "exec_ms_per_op": 0.9058819199999997
+     }
+    ]
+   }
+  },
+  "query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 2.127702312,
+    "ops_per_sec": 46.99905594688286,
+    "p50_ms": 21.132,
+    "p95_ms": 22.68,
+    "p99_ms": 23.62,
+    "max_ms": 24.655
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 19.13174628000001,
+    "container_cpu_ms_per_op": 21.051329999999997,
+    "shared_blocks_hit_per_op": 3374.34,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT DISTINCT t.row_id FROM eav_data t WHERE t.schema_id = $1 AND (t.attr_id = $2 AND t.value_numeric \u003e= $3)\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM eav_data t WHERE t.schema_id = cl.schema_id AND t.row_id = cl.row_id AND (t.attr_id = $2 AND t.value_numeric \u003e= $3))),\nkeys AS (SELECT a.row_id, (SELECT d.value_numeric FROM eav_data d WHERE d.schema_id = $1 AND d.row_id = a.row_id AND d.attr_id = 14 ORDER BY d.array_indices NULLS FIRST LIMIT 1) AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 DESC NULLS LAST, row_id LIMIT 20), eav_aggregated AS (\n\tSELECT e.row_id, JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM ordered o INNER JOIN eav_data e ON e.schema_id = $1 AND e.row_id = o.row_id GROUP BY e.row_id)\nSELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(e.attributes_json, '[]'), o.total\nFROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id\nLEFT JOIN eav_aggregated e ON e.row_id = o.row_id ORDER BY o.k0 DESC NULLS LAST, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 19.13174628000001
+     }
+    ]
+   }
+  },
+  "query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 0.188869975,
+    "ops_per_sec": 529.4647812602294,
+    "p50_ms": 1.887,
+    "p95_ms": 2.406,
+    "p99_ms": 2.579,
+    "max_ms": 2.702
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.22236459,
+    "container_cpu_ms_per_op": 1.72363,
+    "shared_blocks_hit_per_op": 550.79,
+    "shared_blocks_read_per_op": 43.94,
+    "shared_blocks_dirtied_per_op": 0,
+    "sql": [
+     {
+      "query": "WITH anchor AS (SELECT DISTINCT t.row_id FROM eav_data t WHERE t.schema_id = $1 AND (t.attr_id = $2 AND t.value_text = $3 AND EXISTS (SELECT 1 FROM eav_data x WHERE x.schema_id = t.schema_id AND x.row_id = t.row_id AND x.attr_id = $4 AND x.value_numeric \u003e= $5))\nUNION SELECT cl.row_id FROM change_log cl WHERE cl.schema_id = $1 AND cl.flushed_at = 0 AND EXISTS (\n\tSELECT 1 FROM eav_data t WHERE t.schema_id = cl.schema_id AND t.row_id = cl.row_id AND (t.attr_id = $2 AND t.value_text = $3 AND EXISTS (SELECT 1 FROM eav_data x WHERE x.schema_id = t.schema_id AND x.row_id = t.row_id AND x.attr_id = $4 AND x.value_numeric \u003e= $5)))),\nkeys AS (SELECT a.row_id, NULL::int AS k0, COUNT(*) OVER() AS total FROM anchor a),\nordered AS (SELECT row_id, k0, total FROM keys ORDER BY k0 ASC, row_id LIMIT 20), eav_aggregated AS (\n\tSELECT e.row_id, JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM ordered o INNER JOIN eav_data e ON e.schema_id = $1 AND e.row_id = o.row_id GROUP BY e.row_id)\nSELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(e.attributes_json, '[]'), o.total\nFROM ordered o INNER JOIN entity_main m ON m.ltbase_schema_id = $1 AND m.ltbase_row_id = o.row_id\nLEFT JOIN eav_aggregated e ON e.row_id = o.row_id ORDER BY o.k0 ASC, o.row_id",
+      "calls_per_op": 1,
+      "rows_per_op": 20,
+      "exec_ms_per_op": 1.22236459
+     }
+    ]
+   }
+  },
+  "rebuild": {
+   "status": "UNSUPPORTED",
+   "detail": "0 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 0,
+    "seconds": 0,
+    "ops_per_sec": 0,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+   }
+  },
+  "unset-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.304851083,
+    "ops_per_sec": 984.087040294359,
+    "p50_ms": 0.989,
+    "p95_ms": 1.284,
+    "p99_ms": 1.487,
+    "max_ms": 1.809
+   },
+   "server": {
+    "statements_per_op": 7.000000000000001,
+    "modified_rows_per_op": 19.183333333333334,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 17.183333333333334,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 3518.9866666666667,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.22649748999999997,
+    "container_cpu_ms_per_op": 0.6794766666666666,
+    "shared_blocks_hit_per_op": 118.73,
+    "shared_blocks_read_per_op": 0.9699999999999999,
+    "shared_blocks_dirtied_per_op": 2.713333333333333,
+    "sql": [
+     {
+      "query": "SELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(a.attributes_json, '[]') AS attributes_json\nFROM entity_main m\nLEFT JOIN LATERAL (\n\tSELECT JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM eav_data e\n\tWHERE e.schema_id = m.ltbase_schema_id AND e.row_id = m.ltbase_row_id\n) a ON TRUE\nWHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.06571534666666665
+     },
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + 1), text_01 = $2, text_02 = $3, bigint_01 = $4, double_01 = $5, text_03 = $6, uuid_01 = $7, integer_01 = $8, smallint_01 = $9 WHERE ltbase_schema_id = $10 AND ltbase_row_id = $11 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.034630060000000004
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54)",
+      "calls_per_op": 0.2866666666666667,
+      "rows_per_op": 2.58,
+      "exec_ms_per_op": 0.026893243333333327
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48)",
+      "calls_per_op": 0.26666666666666666,
+      "rows_per_op": 2.1333333333333333,
+      "exec_ms_per_op": 0.021369096666666663
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.018189770000000004
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42)",
+      "calls_per_op": 0.21,
+      "rows_per_op": 1.47,
+      "exec_ms_per_op": 0.015292200000000002
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND row_id = $2 AND attr_id = ANY($3)",
+      "calls_per_op": 1,
+      "rows_per_op": 9.09,
+      "exec_ms_per_op": 0.014041580000000003
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60)",
+      "calls_per_op": 0.09666666666666666,
+      "rows_per_op": 0.9666666666666667,
+      "exec_ms_per_op": 0.009608083333333331
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.009068973333333332
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36)",
+      "calls_per_op": 0.10333333333333333,
+      "rows_per_op": 0.62,
+      "exec_ms_per_op": 0.006751113333333332
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66)",
+      "calls_per_op": 0.023333333333333334,
+      "rows_per_op": 0.25666666666666665,
+      "exec_ms_per_op": 0.002275223333333333
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.001953906666666666
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30)",
+      "calls_per_op": 0.013333333333333334,
+      "rows_per_op": 0.06666666666666667,
+      "exec_ms_per_op": 0.0007088933333333333
+     }
+    ]
+   }
+  },
+  "update-1-bound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.742316534,
+    "ops_per_sec": 673.5671066165421,
+    "p50_ms": 1.227,
+    "p95_ms": 3.342,
+    "p99_ms": 4.498,
+    "max_ms": 8.162
+   },
+   "server": {
+    "statements_per_op": 7.000000000000001,
+    "modified_rows_per_op": 19.899999999999995,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 17.899999999999995,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 4534.352,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.5869530919999997,
+    "container_cpu_ms_per_op": 0.983392,
+    "shared_blocks_hit_per_op": 139.826,
+    "shared_blocks_read_per_op": 14.546,
+    "shared_blocks_dirtied_per_op": 18.130000000000003,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + $12), text_01 = $2, text_02 = $3, bigint_01 = $4, double_01 = $5, text_03 = $6, uuid_01 = $7, integer_01 = $8, smallint_01 = $9 WHERE ltbase_schema_id = $10 AND ltbase_row_id = $11 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.1911945199999998
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54)",
+      "calls_per_op": 0.312,
+      "rows_per_op": 2.808,
+      "exec_ms_per_op": 0.07217956999999998
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60)",
+      "calls_per_op": 0.24,
+      "rows_per_op": 2.4,
+      "exec_ms_per_op": 0.06508675
+     },
+     {
+      "query": "SELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(a.attributes_json, '[]') AS attributes_json\nFROM entity_main m\nLEFT JOIN LATERAL (\n\tSELECT JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM eav_data e\n\tWHERE e.schema_id = m.ltbase_schema_id AND e.row_id = m.ltbase_row_id\n) a ON TRUE\nWHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.05969753599999999
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48)",
+      "calls_per_op": 0.232,
+      "rows_per_op": 1.856,
+      "exec_ms_per_op": 0.050930282000000035
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.047435408000000054
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, $5, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.037649517999999986
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42)",
+      "calls_per_op": 0.116,
+      "rows_per_op": 0.812,
+      "exec_ms_per_op": 0.023513610000000004
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66)",
+      "calls_per_op": 0.078,
+      "rows_per_op": 0.858,
+      "exec_ms_per_op": 0.020974438
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND row_id = $2 AND attr_id = ANY($3)",
+      "calls_per_op": 1,
+      "rows_per_op": 8.95,
+      "exec_ms_per_op": 0.01293762799999999
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66), ($67, $68, $69, $70, $71, $72)",
+      "calls_per_op": 0.014,
+      "rows_per_op": 0.168,
+      "exec_ms_per_op": 0.0022166100000000004
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0018499760000000008
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36)",
+      "calls_per_op": 0.008,
+      "rows_per_op": 0.048,
+      "exec_ms_per_op": 0.0012872460000000001
+     }
+    ]
+   }
+  },
+  "update-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.570056864,
+    "ops_per_sec": 877.1054811823124,
+    "p50_ms": 1.117,
+    "p95_ms": 1.431,
+    "p99_ms": 1.612,
+    "max_ms": 1.856
+   },
+   "server": {
+    "statements_per_op": 7,
+    "modified_rows_per_op": 19.979999999999997,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 17.979999999999997,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 4154.992,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.312457868,
+    "container_cpu_ms_per_op": 0.720114,
+    "shared_blocks_hit_per_op": 135.714,
+    "shared_blocks_read_per_op": 5.9799999999999995,
+    "shared_blocks_dirtied_per_op": 8.642,
+    "sql": [
+     {
+      "query": "SELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(a.attributes_json, '[]') AS attributes_json\nFROM entity_main m\nLEFT JOIN LATERAL (\n\tSELECT JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM eav_data e\n\tWHERE e.schema_id = m.ltbase_schema_id AND e.row_id = m.ltbase_row_id\n) a ON TRUE\nWHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.07129764000000004
+     },
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + 1), text_01 = $2, text_02 = $3, bigint_01 = $4, double_01 = $5, text_03 = $6, uuid_01 = $7, integer_01 = $8, smallint_01 = $9 WHERE ltbase_schema_id = $10 AND ltbase_row_id = $11 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.06715925999999994
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54)",
+      "calls_per_op": 0.32,
+      "rows_per_op": 2.88,
+      "exec_ms_per_op": 0.040024366000000006
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60)",
+      "calls_per_op": 0.256,
+      "rows_per_op": 2.56,
+      "exec_ms_per_op": 0.03235967599999999
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.022808596
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48)",
+      "calls_per_op": 0.204,
+      "rows_per_op": 1.632,
+      "exec_ms_per_op": 0.021584790000000006
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND row_id = $2 AND attr_id = ANY($3)",
+      "calls_per_op": 1,
+      "rows_per_op": 8.99,
+      "exec_ms_per_op": 0.015050237999999987
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.01463935199999999
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66)",
+      "calls_per_op": 0.08,
+      "rows_per_op": 0.88,
+      "exec_ms_per_op": 0.011502442
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42)",
+      "calls_per_op": 0.102,
+      "rows_per_op": 0.714,
+      "exec_ms_per_op": 0.009737276000000001
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66), ($67, $68, $69, $70, $71, $72)",
+      "calls_per_op": 0.016,
+      "rows_per_op": 0.192,
+      "exec_ms_per_op": 0.0023685
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.0019654040000000005
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36)",
+      "calls_per_op": 0.022,
+      "rows_per_op": 0.132,
+      "exec_ms_per_op": 0.001960328
+     }
+    ]
+   }
+  },
+  "update-20": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.334667462,
+    "ops_per_sec": 896.4122123112165,
+    "p50_ms": 1.107,
+    "p95_ms": 1.43,
+    "p99_ms": 1.59,
+    "max_ms": 1.801
+   },
+   "server": {
+    "statements_per_op": 7,
+    "modified_rows_per_op": 22.973333333333333,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 20.973333333333333,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 5412.506666666667,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.3115055066666667,
+    "container_cpu_ms_per_op": 0.7793933333333334,
+    "shared_blocks_hit_per_op": 174.9466666666667,
+    "shared_blocks_read_per_op": 2,
+    "shared_blocks_dirtied_per_op": 3.8400000000000003,
+    "sql": [
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66), ($67, $68, $69, $70, $71, $72)",
+      "calls_per_op": 1,
+      "rows_per_op": 12,
+      "exec_ms_per_op": 0.12146617666666665
+     },
+     {
+      "query": "SELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(a.attributes_json, '[]') AS attributes_json\nFROM entity_main m\nLEFT JOIN LATERAL (\n\tSELECT JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM eav_data e\n\tWHERE e.schema_id = m.ltbase_schema_id AND e.row_id = m.ltbase_row_id\n) a ON TRUE\nWHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.07481346666666669
+     },
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + 1), text_01 = $2, text_02 = $3, bigint_01 = $4, double_01 = $5, text_03 = $6, uuid_01 = $7, integer_01 = $8, smallint_01 = $9 WHERE ltbase_schema_id = $10 AND ltbase_row_id = $11 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.06831970000000001
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.019936736666666663
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND row_id = $2 AND attr_id = ANY($3)",
+      "calls_per_op": 1,
+      "rows_per_op": 8.973333333333333,
+      "exec_ms_per_op": 0.014916039999999988
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.010139073333333333
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.001914313333333335
+     }
+    ]
+   }
+  },
+  "update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.525838976,
+    "ops_per_sec": 950.8614287275656,
+    "p50_ms": 1.001,
+    "p95_ms": 1.369,
+    "p99_ms": 1.541,
+    "max_ms": 1.871
+   },
+   "server": {
+    "statements_per_op": 6.999999999999999,
+    "modified_rows_per_op": 20.407999999999998,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "eav_data": 18.407999999999998,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 4700.08,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.25451413599999995,
+    "container_cpu_ms_per_op": 0.6344120000000001,
+    "shared_blocks_hit_per_op": 156.13199999999998,
+    "shared_blocks_read_per_op": 2.7880000000000003,
+    "shared_blocks_dirtied_per_op": 5.045999999999999,
+    "sql": [
+     {
+      "query": "UPDATE entity_main SET ltbase_updated_at = GREATEST($1, ltbase_updated_at + 1), text_01 = $2, text_02 = $3, bigint_01 = $4, double_01 = $5, text_03 = $6, uuid_01 = $7, integer_01 = $8, smallint_01 = $9 WHERE ltbase_schema_id = $10 AND ltbase_row_id = $11 RETURNING ltbase_updated_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.06313401000000002
+     },
+     {
+      "query": "SELECT m.ltbase_schema_id, m.ltbase_row_id, m.ltbase_created_at, m.ltbase_updated_at, m.ltbase_deleted_at, m.ltbase_created_by, m.ltbase_deleted_by, m.ltbase_updated_by, m.text_01, m.text_02, m.text_03, m.text_04, m.text_05, m.text_06, m.text_07, m.text_08, m.text_09, m.text_10, m.smallint_01, m.smallint_02, m.smallint_03, m.integer_01, m.integer_02, m.integer_03, m.bigint_01, m.bigint_02, m.bigint_03, m.double_01, m.double_02, m.double_03, m.uuid_01, m.uuid_02, COALESCE(a.attributes_json, '[]') AS attributes_json\nFROM entity_main m\nLEFT JOIN LATERAL (\n\tSELECT JSON_AGG(JSON_BUILD_OBJECT('attr_id', e.attr_id, 'array_indices', e.array_indices, 'value_text', e.value_text, 'value_numeric', e.value_numeric)\n\t\tORDER BY e.attr_id, e.array_indices)::TEXT AS attributes_json\n\tFROM eav_data e\n\tWHERE e.schema_id = m.ltbase_schema_id AND e.row_id = m.ltbase_row_id\n) a ON TRUE\nWHERE m.ltbase_schema_id = $1 AND m.ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.058514457999999984
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60)",
+      "calls_per_op": 0.282,
+      "rows_per_op": 2.82,
+      "exec_ms_per_op": 0.026697034
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54)",
+      "calls_per_op": 0.312,
+      "rows_per_op": 2.808,
+      "exec_ms_per_op": 0.026070407999999996
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66)",
+      "calls_per_op": 0.182,
+      "rows_per_op": 2.002,
+      "exec_ms_per_op": 0.019664996000000004
+     },
+     {
+      "query": "INSERT INTO change_log (schema_id, row_id, flushed_at, changed_at, deleted_at)\nVALUES ($1, $2, 0, $3, $4)\nON CONFLICT (schema_id, row_id, flushed_at)\nDO UPDATE SET changed_at = EXCLUDED.changed_at, deleted_at = EXCLUDED.deleted_at",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.018185793999999998
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48)",
+      "calls_per_op": 0.164,
+      "rows_per_op": 1.312,
+      "exec_ms_per_op": 0.013074395999999997
+     },
+     {
+      "query": "DELETE FROM eav_data WHERE schema_id = $1 AND row_id = $2 AND attr_id = ANY($3)",
+      "calls_per_op": 1,
+      "rows_per_op": 8.946,
+      "exec_ms_per_op": 0.012077956000000003
+     },
+     {
+      "query": "SELECT key_id, key_value FROM entity_main_unique_key WHERE ltbase_schema_id = $1 AND ltbase_row_id = $2",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.010435474000000012
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42)",
+      "calls_per_op": 0.04,
+      "rows_per_op": 0.28,
+      "exec_ms_per_op": 0.0027754700000000004
+     },
+     {
+      "query": "INSERT INTO eav_data (schema_id, row_id, attr_id, array_indices, value_text, value_numeric) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12), ($13, $14, $15, $16, $17, $18), ($19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30), ($31, $32, $33, $34, $35, $36), ($37, $38, $39, $40, $41, $42), ($43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54), ($55, $56, $57, $58, $59, $60), ($61, $62, $63, $64, $65, $66), ($67, $68, $69, $70, $71, $72)",
+      "calls_per_op": 0.02,
+      "rows_per_op": 0.24,
+      "exec_ms_per_op": 0.0020940819999999997
+     },
+     {
+      "query": "SELECT pg_advisory_xact_lock($1)",
+      "calls_per_op": 1,
+      "rows_per_op": 1,
+      "exec_ms_per_op": 0.001790058
+     }
+    ]
+   }
+  }
+ },
+ "verification": {
+  "point_reads": 8351,
+  "queries": 15,
+  "export_entities": 101200,
+  "mismatches": 0
+ },
+ "container_memory_peak_bytes": 720687104
+}

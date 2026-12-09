@@ -1,0 +1,689 @@
+{
+ "candidate": "C",
+ "spec": {
+  "attrs": 20,
+  "bound": 8,
+  "density": 0.5,
+  "arrays": false,
+  "zipf": false
+ },
+ "entities": 1000000,
+ "repetition": 2,
+ "synchronous_commit": "off",
+ "seed": 956,
+ "started_at": "2026-12-09T11:17:05Z",
+ "load_seconds": 63.025594921,
+ "sizes": [
+  {
+   "table": "change_log",
+   "rows": 1000000,
+   "heap_bytes": 68288512,
+   "toast_bytes": 0,
+   "index_bytes": 128663552,
+   "total_bytes": 197001216
+  },
+  {
+   "table": "entity_main",
+   "rows": 1000000,
+   "heap_bytes": 586244096,
+   "toast_bytes": 8192,
+   "index_bytes": 634118144,
+   "total_bytes": 1220558848
+  },
+  {
+   "table": "entity_main_publication",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "entity_main_publication_epoch",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 0,
+   "index_bytes": 16384,
+   "total_bytes": 57344
+  },
+  {
+   "table": "entity_main_unique_key",
+   "rows": 1000000,
+   "heap_bytes": 76840960,
+   "toast_bytes": 8192,
+   "index_bytes": 128647168,
+   "total_bytes": 205545472
+  },
+  {
+   "table": "entity_main_unique_key_state",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "schema_registry",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 32768,
+   "total_bytes": 81920
+  },
+  {
+   "table": "schema_registry_generation",
+   "rows": 1,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  },
+  {
+   "table": "schema_registry_generation_attr",
+   "rows": 20,
+   "heap_bytes": 8192,
+   "toast_bytes": 8192,
+   "index_bytes": 16384,
+   "total_bytes": 65536
+  }
+ ],
+ "workloads": {
+  "batch-create-50": {
+   "status": "OK",
+   "latency": {
+    "ops": 20,
+    "seconds": 0.583131264,
+    "ops_per_sec": 34.297595129456134,
+    "p50_ms": 29.474,
+    "p95_ms": 32.46,
+    "p99_ms": 32.494,
+    "max_ms": 32.494
+   },
+   "server": {
+    "statements_per_op": 201,
+    "modified_rows_per_op": 150,
+    "modified_rows_by_table_per_op": {
+     "change_log": 50,
+     "entity_main": 50,
+     "entity_main_unique_key": 50
+    },
+    "wal_bytes_per_op": 125744,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 4.6466130499999965,
+    "container_cpu_ms_per_op": 16.27935,
+    "shared_blocks_hit_per_op": 2179.25,
+    "shared_blocks_read_per_op": 13.2,
+    "shared_blocks_dirtied_per_op": 73.24999999999999
+   }
+  },
+  "cold:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 200,
+    "seconds": 0.109502199,
+    "ops_per_sec": 1826.4473391990969,
+    "p50_ms": 0.516,
+    "p95_ms": 0.746,
+    "p99_ms": 1.303,
+    "max_ms": 6.496
+   }
+  },
+  "cold:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 13.06091105,
+    "ops_per_sec": 0.3828216868531541,
+    "p50_ms": 767.711,
+    "p95_ms": 9664.275,
+    "p99_ms": 9664.275,
+    "max_ms": 9664.275
+   }
+  },
+  "cold:query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.163935772,
+    "ops_per_sec": 30.499749621455408,
+    "p50_ms": 32.672,
+    "p95_ms": 34.16,
+    "p99_ms": 34.16,
+    "max_ms": 34.16
+   }
+  },
+  "cold:query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.638684484,
+    "ops_per_sec": 7.828591621148573,
+    "p50_ms": 126.177,
+    "p95_ms": 134.919,
+    "p99_ms": 134.919,
+    "max_ms": 134.919
+   }
+  },
+  "cold:query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 2.910159544,
+    "ops_per_sec": 1.7181188606338484,
+    "p50_ms": 584.787,
+    "p95_ms": 587.436,
+    "p99_ms": 587.436,
+    "max_ms": 587.436
+   }
+  },
+  "cold:query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 5,
+    "seconds": 0.754453191,
+    "ops_per_sec": 6.62731639238305,
+    "p50_ms": 150.847,
+    "p95_ms": 152.69,
+    "p99_ms": 152.69,
+    "max_ms": 152.69
+   }
+  },
+  "concurrent-16:all": {
+   "status": "OK",
+   "detail": "0 failed operations (aborts or errors)",
+   "latency": {
+    "ops": 1840,
+    "seconds": 21.041321125,
+    "ops_per_sec": 87.44698058972284,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+   }
+  },
+  "concurrent-16:point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 1288,
+    "seconds": 21.041321125,
+    "ops_per_sec": 61.212886412805986,
+    "p50_ms": 0.97,
+    "p95_ms": 4.03,
+    "p99_ms": 25.377,
+    "max_ms": 31.993
+   }
+  },
+  "concurrent-16:query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 184,
+    "seconds": 21.041321125,
+    "ops_per_sec": 8.744698058972283,
+    "p50_ms": 1706.837,
+    "p95_ms": 2782.097,
+    "p99_ms": 3159.042,
+    "max_ms": 3330.246
+   }
+  },
+  "concurrent-16:update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 368,
+    "seconds": 21.041321125,
+    "ops_per_sec": 17.489396117944565,
+    "p50_ms": 7.159,
+    "p95_ms": 20.584,
+    "p99_ms": 27.978,
+    "max_ms": 32.001
+   }
+  },
+  "create": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 0.441418231,
+    "ops_per_sec": 1132.7126178438243,
+    "p50_ms": 0.817,
+    "p95_ms": 1.152,
+    "p99_ms": 1.408,
+    "max_ms": 6.635
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 3,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1,
+     "entity_main_unique_key": 1
+    },
+    "wal_bytes_per_op": 2551.632,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.15976323199999995,
+    "container_cpu_ms_per_op": 0.534846,
+    "shared_blocks_hit_per_op": 43.062,
+    "shared_blocks_read_per_op": 0.688,
+    "shared_blocks_dirtied_per_op": 1.804
+   }
+  },
+  "delete": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.1472784,
+    "ops_per_sec": 2036.9585764103902,
+    "p50_ms": 0.475,
+    "p95_ms": 0.541,
+    "p99_ms": 0.706,
+    "max_ms": 1.355
+   },
+   "server": {
+    "statements_per_op": 4,
+    "modified_rows_per_op": 3,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1,
+     "entity_main_unique_key": 1
+    },
+    "wal_bytes_per_op": 536.08,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.03446933000000001,
+    "container_cpu_ms_per_op": 0.34285666666666664,
+    "shared_blocks_hit_per_op": 22.119999999999997,
+    "shared_blocks_read_per_op": 0.023333333333333334,
+    "shared_blocks_dirtied_per_op": 0.12000000000000001
+   }
+  },
+  "demote": {
+   "status": "OK",
+   "detail": "1000900 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 62.010346146,
+    "ops_per_sec": 0.01612634120192708,
+    "p50_ms": 62010.345,
+    "p95_ms": 62010.345,
+    "p99_ms": 62010.345,
+    "max_ms": 62010.345
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1000900,
+    "modified_rows_by_table_per_op": {
+     "entity_main": 1000900
+    },
+    "wal_bytes_per_op": 1889828928,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 62009.190074000006,
+    "container_cpu_ms_per_op": 52876.361,
+    "shared_blocks_hit_per_op": 44145240,
+    "shared_blocks_read_per_op": 220385,
+    "shared_blocks_dirtied_per_op": 256898
+   }
+  },
+  "export": {
+   "status": "OK",
+   "detail": "1001200 entities, 64815 entities/s, Parquet file 123585053 bytes",
+   "latency": {
+    "ops": 1,
+    "seconds": 15.447059944,
+    "ops_per_sec": 0.06473723825927298,
+    "p50_ms": 15447.059,
+    "p95_ms": 15447.059,
+    "p99_ms": 15447.059,
+    "max_ms": 15447.059
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 56,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 13398.415351000001,
+    "container_cpu_ms_per_op": 2597.654,
+    "shared_blocks_hit_per_op": 81998,
+    "shared_blocks_read_per_op": 3041,
+    "shared_blocks_dirtied_per_op": 2
+   }
+  },
+  "point-get": {
+   "status": "OK",
+   "latency": {
+    "ops": 2000,
+    "seconds": 0.200443416,
+    "ops_per_sec": 9977.878245699025,
+    "p50_ms": 0.098,
+    "p95_ms": 0.116,
+    "p99_ms": 0.169,
+    "max_ms": 0.316
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 0.007869689499999995,
+    "container_cpu_ms_per_op": 0.055450000000000006,
+    "shared_blocks_hit_per_op": 4,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "promote": {
+   "status": "OK",
+   "detail": "1000900 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 57.787021046,
+    "ops_per_sec": 0.01730492387216108,
+    "p50_ms": 57787.02,
+    "p95_ms": 57787.02,
+    "p99_ms": 57787.02,
+    "max_ms": 57787.02
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 1000900,
+    "modified_rows_by_table_per_op": {
+     "entity_main": 1000900
+    },
+    "wal_bytes_per_op": 2149366896,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 57785.863291,
+    "container_cpu_ms_per_op": 42535.319,
+    "shared_blocks_hit_per_op": 43832801,
+    "shared_blocks_read_per_op": 46181,
+    "shared_blocks_dirtied_per_op": 275623
+   }
+  },
+  "query:indexed-eq-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 30,
+    "seconds": 20.014842877,
+    "ops_per_sec": 1.4988876097785617,
+    "p50_ms": 668.416,
+    "p95_ms": 755.387,
+    "p99_ms": 765.416,
+    "max_ms": 765.416
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 198.4,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 664.1174304666664,
+    "container_cpu_ms_per_op": 668.4053,
+    "shared_blocks_hit_per_op": 768488.9,
+    "shared_blocks_read_per_op": 0.23333333333333334,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "query:indexed-eq-sort-desc": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 3.142562303,
+    "ops_per_sec": 31.8211670472011,
+    "p50_ms": 31.398,
+    "p95_ms": 33.458,
+    "p99_ms": 36.136,
+    "max_ms": 39.115
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 30.248558200000016,
+    "container_cpu_ms_per_op": 31.26172,
+    "shared_blocks_hit_per_op": 45869.13,
+    "shared_blocks_read_per_op": 34.81,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "query:mixed-bound-and-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 12.962523357,
+    "ops_per_sec": 7.714547333563582,
+    "p50_ms": 128.867,
+    "p95_ms": 134.227,
+    "p99_ms": 137.763,
+    "max_ms": 140.65
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 61.2,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 129.14934599000003,
+    "container_cpu_ms_per_op": 363.72135000000003,
+    "shared_blocks_hit_per_op": 72456.76,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "query:unindexed-range-sort": {
+   "status": "OK",
+   "latency": {
+    "ops": 34,
+    "seconds": 20.016396377,
+    "ops_per_sec": 1.6986074495940724,
+    "p50_ms": 586.394,
+    "p95_ms": 605.542,
+    "p99_ms": 615.227,
+    "max_ms": 615.227
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 1.6470588235294117,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 585.8399512058825,
+    "container_cpu_ms_per_op": 589.4236176470588,
+    "shared_blocks_hit_per_op": 104871.41176470589,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "query:unindexed-two-attributes": {
+   "status": "OK",
+   "latency": {
+    "ops": 100,
+    "seconds": 15.24560998,
+    "ops_per_sec": 6.559265265947726,
+    "p50_ms": 151.701,
+    "p95_ms": 157.875,
+    "p99_ms": 162.892,
+    "max_ms": 165.199
+   },
+   "server": {
+    "statements_per_op": 1,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {},
+    "wal_bytes_per_op": 0,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 151.98318091,
+    "container_cpu_ms_per_op": 431.35753,
+    "shared_blocks_hit_per_op": 71646,
+    "shared_blocks_read_per_op": 0,
+    "shared_blocks_dirtied_per_op": 0
+   }
+  },
+  "rebuild": {
+   "status": "OK",
+   "detail": "0 rows written by the candidate's statements; ",
+   "latency": {
+    "ops": 1,
+    "seconds": 4.997375824,
+    "ops_per_sec": 0.20010502215932602,
+    "p50_ms": 4997.375,
+    "p95_ms": 4997.375,
+    "p99_ms": 4997.375,
+    "max_ms": 4997.375
+   },
+   "server": {
+    "statements_per_op": 9,
+    "modified_rows_per_op": 0,
+    "modified_rows_by_table_per_op": {
+     "entity_main": 0
+    },
+    "wal_bytes_per_op": 6332728,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 4983.324026,
+    "container_cpu_ms_per_op": 5043.042,
+    "shared_blocks_hit_per_op": 1174051,
+    "shared_blocks_read_per_op": 118493,
+    "shared_blocks_dirtied_per_op": 55442
+   }
+  },
+  "unset-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.605460166,
+    "ops_per_sec": 495.4908957627446,
+    "p50_ms": 2.086,
+    "p95_ms": 3.199,
+    "p99_ms": 3.318,
+    "max_ms": 5.085
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2104.133333333333,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.2194043600000004,
+    "container_cpu_ms_per_op": 1.6145833333333333,
+    "shared_blocks_hit_per_op": 57.10666666666667,
+    "shared_blocks_read_per_op": 9.343333333333332,
+    "shared_blocks_dirtied_per_op": 10.946666666666667
+   }
+  },
+  "update-1-bound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 1.312603344,
+    "ops_per_sec": 380.92238777657724,
+    "p50_ms": 2.816,
+    "p95_ms": 4.477,
+    "p99_ms": 5.261,
+    "max_ms": 9.298
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2175.056,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.6856453220000012,
+    "container_cpu_ms_per_op": 2.0352360000000003,
+    "shared_blocks_hit_per_op": 53.407999999999994,
+    "shared_blocks_read_per_op": 13.838000000000001,
+    "shared_blocks_dirtied_per_op": 14.538
+   }
+  },
+  "update-1-unbound": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 1.155313603,
+    "ops_per_sec": 432.78292465496054,
+    "p50_ms": 2.536,
+    "p95_ms": 3.345,
+    "p99_ms": 3.51,
+    "max_ms": 4.247
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2133.84,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.4094438200000012,
+    "container_cpu_ms_per_op": 1.7486140000000001,
+    "shared_blocks_hit_per_op": 55.05200000000001,
+    "shared_blocks_read_per_op": 11.441999999999998,
+    "shared_blocks_dirtied_per_op": 13.08
+   }
+  },
+  "update-20": {
+   "status": "OK",
+   "latency": {
+    "ops": 300,
+    "seconds": 0.58857745,
+    "ops_per_sec": 509.7035233001197,
+    "p50_ms": 2.039,
+    "p95_ms": 3.062,
+    "p99_ms": 3.218,
+    "max_ms": 3.533
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2240.3733333333334,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.2225921766666665,
+    "container_cpu_ms_per_op": 1.61298,
+    "shared_blocks_hit_per_op": 57.260000000000005,
+    "shared_blocks_read_per_op": 9.876666666666667,
+    "shared_blocks_dirtied_per_op": 11.346666666666668
+   }
+  },
+  "update-5-mixed": {
+   "status": "OK",
+   "latency": {
+    "ops": 500,
+    "seconds": 1.092120236,
+    "ops_per_sec": 457.8250484866943,
+    "p50_ms": 2.297,
+    "p95_ms": 3.251,
+    "p99_ms": 3.373,
+    "max_ms": 3.56
+   },
+   "server": {
+    "statements_per_op": 5,
+    "modified_rows_per_op": 2,
+    "modified_rows_by_table_per_op": {
+     "change_log": 1,
+     "entity_main": 1
+    },
+    "wal_bytes_per_op": 2172.544,
+    "wal_full_page_images_per_op": 0,
+    "server_exec_ms_per_op": 1.334659466,
+    "container_cpu_ms_per_op": 1.666136,
+    "shared_blocks_hit_per_op": 56.644,
+    "shared_blocks_read_per_op": 10.520000000000001,
+    "shared_blocks_dirtied_per_op": 12.120000000000001
+   }
+  }
+ },
+ "verification": {
+  "point_reads": 4767,
+  "queries": 15,
+  "export_entities": 1001200,
+  "mismatches": 0
+ },
+ "container_memory_peak_bytes": 2855067648
+}
