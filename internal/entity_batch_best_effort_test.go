@@ -22,6 +22,7 @@ func TestEntityManager_BatchCreate_CollectsErrors(t *testing.T) {
 
 	em := mustNewEntityManager(t, transformer, mockRepo, nil, registry, config, nil)
 
+	failedRowID := uuid.Must(uuid.NewV7())
 	req := &forma.BatchOperation{
 		Operations: []forma.EntityOperation{
 			{
@@ -30,7 +31,7 @@ func TestEntityManager_BatchCreate_CollectsErrors(t *testing.T) {
 				Data:             visitPayload("visit-batch-1"),
 			},
 			{
-				EntityIdentifier: forma.EntityIdentifier{SchemaName: "missing"},
+				EntityIdentifier: forma.EntityIdentifier{SchemaName: "missing", RowID: failedRowID},
 				Type:             forma.OperationCreate,
 				Data:             visitPayload("visit-batch-2"),
 			},
@@ -50,6 +51,9 @@ func TestEntityManager_BatchCreate_CollectsErrors(t *testing.T) {
 	}
 	if result.Failed[0].Code != "CREATE_FAILED" {
 		t.Fatalf("expected CREATE_FAILED code, got %s", result.Failed[0].Code)
+	}
+	if got := result.Failed[0].Operation.RowID; got != failedRowID {
+		t.Fatalf("failed create returned RowID %s, want caller's %s", got, failedRowID)
 	}
 }
 
