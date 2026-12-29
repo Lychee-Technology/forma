@@ -8,13 +8,14 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lychee-technology/forma"
 	"go.uber.org/zap"
 )
 
 // ImportError represents an error that occurred while importing a single CSV row.
 type ImportError struct {
-	RowNumber  int    // CSV row number (1-based, including header)
+	RowNumber  int    // 1-based including the header, or zero for an uncorrelated failure
 	CSVColumn  string // CSV column name that caused the error
 	SchemaPath string // Target schema path
 	RawValue   string // Original CSV value
@@ -22,6 +23,9 @@ type ImportError struct {
 }
 
 func (e *ImportError) Error() string {
+	if e.RowNumber == 0 {
+		return e.Reason
+	}
 	return fmt.Sprintf("row %d, column %q -> path %q: value %q - %s",
 		e.RowNumber, e.CSVColumn, e.SchemaPath, e.RawValue, e.Reason)
 }
@@ -86,114 +90,11 @@ func (i *CSVImporter) ImportFromFile(ctx context.Context, filePath string) (*Imp
 
 // ImportFromReader imports CSV data from an io.Reader.
 func (i *CSVImporter) ImportFromReader(ctx context.Context, reader io.Reader) (*ImportResult, error) {
-	startTime := time.Now()
-
-	csvReader := csv.NewReader(reader)
-	csvReader.TrimLeadingSpace = true
-
-	// Read header row
-	header, err := csvReader.Read()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read CSV header: %w", err)
-	}
-
-	result := &ImportResult{
-		Errors: make([]*ImportError, 0),
-	}
-
-	schemaName := i.mapper.SchemaName()
-	batch := make([]forma.EntityOperation, 0, i.batchSize)
-	rowNum := 1 // Header is row 1
-
-	for {
-		rowNum++
-		record, err := csvReader.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			// Log CSV parsing error and continue
-			i.logger.Errorf("row %d: CSV parsing error: %v", rowNum, err)
-			result.FailedCount++
-			result.Errors = append(result.Errors, &ImportError{
-				RowNumber: rowNum,
-				Reason:    fmt.Sprintf("CSV parsing error: %v", err),
-			})
-			continue
-		}
-
-		result.TotalRows++
-
-		// Build CSV record map
-		csvRecord := make(map[string]string)
-		for idx, col := range header {
-			if idx < len(record) {
-				csvRecord[col] = record[idx]
-			}
-		}
-
-		// Map CSV record to schema attributes
-		attributes, err := i.mapper.MapRecord(csvRecord)
-		if err != nil {
-			// Handle mapping error
-			if mappingErr, ok := err.(*MappingError); ok {
-				importErr := &ImportError{
-					RowNumber:  rowNum,
-					CSVColumn:  mappingErr.CSVColumn,
-					SchemaPath: mappingErr.SchemaPath,
-					RawValue:   mappingErr.RawValue,
-					Reason:     mappingErr.Reason,
-				}
-				i.logger.Error(importErr.Error())
-				result.Errors = append(result.Errors, importErr)
-			} else {
-				importErr := &ImportError{
-					RowNumber: rowNum,
-					Reason:    err.Error(),
-				}
-				i.logger.Errorf("row %d: mapping error: %v", rowNum, err)
-				result.Errors = append(result.Errors, importErr)
-			}
-			result.FailedCount++
-			continue
-		}
-
-		// Add to batch
-		batch = append(batch, forma.EntityOperation{
-			EntityIdentifier: forma.EntityIdentifier{
-				SchemaName: schemaName,
-			},
-			Type: forma.OperationCreate,
-			Data: attributes,
-		})
-
-		// Process batch if full
-		if len(batch) >= i.batchSize {
-			successCount, batchErrors := i.processBatch(ctx, batch, rowNum-len(batch)+1)
-			result.SuccessCount += successCount
-			result.FailedCount += len(batch) - successCount
-			result.Errors = append(result.Errors, batchErrors...)
-			batch = batch[:0] // Reset batch
-		}
-	}
-
-	// Process remaining batch
-	if len(batch) > 0 {
-		successCount, batchErrors := i.processBatch(ctx, batch, rowNum-len(batch))
-		result.SuccessCount += successCount
-		result.FailedCount += len(batch) - successCount
-		result.Errors = append(result.Errors, batchErrors...)
-	}
-
-	result.Duration = time.Since(startTime)
-
-	i.logger.Infof("%s", result.Summary())
-
-	return result, nil
+	return i.ImportFromReaderWithOptions(ctx, reader, DefaultImportOptions())
 }
 
 // processBatch processes a batch of entity operations and returns the number of successful operations.
-func (i *CSVImporter) processBatch(ctx context.Context, batch []forma.EntityOperation, startRowNum int) (int, []*ImportError) {
+func (i *CSVImporter) processBatch(ctx context.Context, batch []forma.EntityOperation, rows map[uuid.UUID]int) (int, []*ImportError) {
 	batchOp := &forma.BatchOperation{
 		Operations: batch,
 		Atomic:     false, // Non-atomic to allow partial success
@@ -204,9 +105,9 @@ func (i *CSVImporter) processBatch(ctx context.Context, batch []forma.EntityOper
 		// If batch creation fails entirely, log error and return 0 success
 		i.logger.Errorf("batch creation failed: %v", err)
 		errors := make([]*ImportError, len(batch))
-		for idx := range batch {
+		for idx, op := range batch {
 			errors[idx] = &ImportError{
-				RowNumber: startRowNum + idx,
+				RowNumber: rows[op.RowID],
 				Reason:    fmt.Sprintf("batch creation failed: %v", err),
 			}
 		}
@@ -216,21 +117,15 @@ func (i *CSVImporter) processBatch(ctx context.Context, batch []forma.EntityOper
 	// Log individual failures from batch result
 	errors := make([]*ImportError, 0, len(batchResult.Failed))
 	for _, opErr := range batchResult.Failed {
-		// Find the row number for this failed operation
-		// Since operations are in order, we can calculate the row number
-		rowOffset := -1
-		for idx, op := range batch {
-			if op.SchemaName == opErr.Operation.SchemaName {
-				// Simple match - in practice you might want a more sophisticated matching
-				rowOffset = idx
-				break
-			}
+		reason := fmt.Sprintf("%s: %s", opErr.Code, opErr.Error)
+		if opErr.ErrorID != "" {
+			reason += fmt.Sprintf(" (error_id: %s)", opErr.ErrorID)
 		}
-
-		importErr := &ImportError{
-			RowNumber: startRowNum + rowOffset,
-			Reason:    fmt.Sprintf("%s: %s", opErr.Code, opErr.Error),
+		row, ok := rows[opErr.Operation.RowID]
+		if !ok {
+			reason = "cannot correlate batch failure to a CSV row: " + reason
 		}
+		importErr := &ImportError{RowNumber: row, Reason: reason}
 		i.logger.Error(importErr.Error())
 		errors = append(errors, importErr)
 	}
@@ -282,6 +177,17 @@ func (i *CSVImporter) ImportFromReaderWithOptions(ctx context.Context, reader io
 
 	schemaName := i.mapper.SchemaName()
 	batch := make([]forma.EntityOperation, 0, i.batchSize)
+	// Only mapped records enter the batch, so their CSV row numbers can have gaps.
+	rows := make(map[uuid.UUID]int, i.batchSize)
+	flush := func() {
+		successCount, batchErrors := i.processBatch(ctx, batch, rows)
+		result.SuccessCount += successCount
+		result.FailedCount += len(batch) - successCount
+		result.Errors = append(result.Errors, batchErrors...)
+		batch = batch[:0]
+		clear(rows)
+	}
+
 	rowNum := 1 // Header is row 1
 
 	for {
@@ -311,54 +217,48 @@ func (i *CSVImporter) ImportFromReaderWithOptions(ctx context.Context, reader io
 
 		attributes, err := i.mapper.MapRecord(csvRecord)
 		if err != nil {
-			if mappingErr, ok := err.(*MappingError); ok {
-				importErr := &ImportError{
-					RowNumber:  rowNum,
-					CSVColumn:  mappingErr.CSVColumn,
-					SchemaPath: mappingErr.SchemaPath,
-					RawValue:   mappingErr.RawValue,
-					Reason:     mappingErr.Reason,
-				}
-				i.logger.Error(importErr.Error())
-				result.Errors = append(result.Errors, importErr)
-			} else {
-				importErr := &ImportError{
-					RowNumber: rowNum,
-					Reason:    err.Error(),
-				}
-				i.logger.Errorf("row %d: mapping error: %v", rowNum, err)
-				result.Errors = append(result.Errors, importErr)
-			}
+			result.Errors = append(result.Errors, i.reportMappingFailure(rowNum, err))
 			result.FailedCount++
 			continue
 		}
 
+		rowID := uuid.Must(uuid.NewV7())
+		rows[rowID] = rowNum
 		batch = append(batch, forma.EntityOperation{
 			EntityIdentifier: forma.EntityIdentifier{
 				SchemaName: schemaName,
+				RowID:      rowID,
 			},
 			Type: forma.OperationCreate,
 			Data: attributes,
 		})
 
 		if len(batch) >= i.batchSize {
-			successCount, batchErrors := i.processBatch(ctx, batch, rowNum-len(batch)+1)
-			result.SuccessCount += successCount
-			result.FailedCount += len(batch) - successCount
-			result.Errors = append(result.Errors, batchErrors...)
-			batch = batch[:0]
+			flush()
 		}
 	}
 
 	if len(batch) > 0 {
-		successCount, batchErrors := i.processBatch(ctx, batch, rowNum-len(batch))
-		result.SuccessCount += successCount
-		result.FailedCount += len(batch) - successCount
-		result.Errors = append(result.Errors, batchErrors...)
+		flush()
 	}
 
 	result.Duration = time.Since(startTime)
 	i.logger.Infof("%s", result.Summary())
 
 	return result, nil
+}
+
+func (i *CSVImporter) reportMappingFailure(row int, err error) *ImportError {
+	failure := &ImportError{RowNumber: row}
+	if mappingErr, ok := err.(*MappingError); ok {
+		failure.CSVColumn = mappingErr.CSVColumn
+		failure.SchemaPath = mappingErr.SchemaPath
+		failure.RawValue = mappingErr.RawValue
+		failure.Reason = mappingErr.Reason
+		i.logger.Error(failure.Error())
+	} else {
+		failure.Reason = err.Error()
+		i.logger.Errorf("row %d: mapping error: %v", row, err)
+	}
+	return failure
 }
